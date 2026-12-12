@@ -1,42 +1,59 @@
-TenantOS – Enterprise Multi-Tenant SaaS Platform
-A Secure, Scalable, and Role-Based Multi-Tenant SaaS Management Platform
-Overview
+# TenantOS – Enterprise Multi-Tenant SaaS Platform
+
+**A Secure, Scalable, and Role-Based Multi-Tenant SaaS Management Platform**
+
+## Overview
+
 TenantOS is an enterprise-grade multi-tenant Software-as-a-Service (SaaS) platform designed to manage multiple organizations within a single application infrastructure.
 
 The platform provides secure tenant isolation, centralized authentication, role-based access control (RBAC), and organization management. Each organization operates independently while sharing common application infrastructure.
 
 TenantOS aims to simplify SaaS administration by providing a scalable architecture, secure data access, and efficient organization-level management.
-Key Features
-- Multi-Tenant Architecture – Supports multiple organizations within a single application.
-- Tenant Isolation – Ensures organizations can access only their authorized data.
-- Authentication & Authorization – Secure JWT-based authentication.
-- Role-Based Access Control (RBAC) – Permission management based on user roles.
-- Organization Management – Create, manage, and administer organizations.
-- User Management – Manage users and assign roles within organizations.
-- RESTful APIs – Structured backend APIs for frontend integration.
-- Database Security – MongoDB data management with tenant-aware access controls.
-- Responsive Dashboard – User-friendly interface for platform and organization administration.
-Technology Stack
-Frontend
+
+## Key Features
+
+- **Multi-Tenant Architecture** – Supports multiple organizations within a single application.
+- **Tenant Isolation** – Ensures organizations can access only their authorized data.
+- **Authentication & Authorization** – Secure JWT-based authentication.
+- **Role-Based Access Control (RBAC)** – Permission management based on user roles.
+- **Organization Management** – Create, manage, and administer organizations.
+- **User Management** – Manage users and assign roles within organizations.
+- **RESTful APIs** – Structured backend APIs for frontend integration.
+- **Database Security** – MongoDB data management with tenant-aware access controls.
+- **Responsive Dashboard** – User-friendly interface for platform and organization administration.
+
+## Technology Stack
+
+### Frontend
+
 - React.js
 - JavaScript
 - HTML5
 - CSS3
 - Vite
-Backend
+
+### Backend
+
 - Node.js
 - Express.js
 - REST API
 - JWT Authentication
-Database
+
+### Database
+
 - MongoDB
 - Mongoose ODM
-Development Tools
+
+### Development Tools
+
 - Git & GitHub
 - Visual Studio Code
 - Postman
 - Docker
-System Architecture
+
+## System Architecture
+
+```text
                     TenantOS Platform
                            |
              +-------------+-------------+
