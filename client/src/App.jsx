@@ -1,15 +1,18 @@
 import { useState } from "react";
 import LandingPage from "./pages/LandingPage";
 import AuthPage from "./pages/AuthPage";
+import Dashboard from "./pages/Dashboard";
 
-function App() {
-  const [showAuth, setShowAuth] = useState(false);
+export default function App() {
+  const [page, setPage] = useState("landing");
 
-  return showAuth ? (
-    <AuthPage />
-  ) : (
-    <LandingPage onGetStarted={() => setShowAuth(true)} />
-  );
+  if (page === "dashboard") {
+    return <Dashboard onLogout={() => setPage("landing")} />;
+  }
+
+  if (page === "auth") {
+    return <AuthPage onSuccess={() => setPage("dashboard")} />;
+  }
+
+  return <LandingPage onGetStarted={() => setPage("auth")} />;
 }
-
-export default App;
