@@ -25,13 +25,15 @@ function publicUser(user) {
 
 export async function register(req, res, next) {
   try {
-    const fullName = typeof req.body.fullName === "string" ? req.body.fullName.trim() : "";
+    const body =
+      req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
     const organizationName =
-      typeof req.body.organizationName === "string"
-        ? req.body.organizationName.trim()
+      typeof body.organizationName === "string"
+        ? body.organizationName.trim()
         : "";
-    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
-    const password = typeof req.body.password === "string" ? req.body.password : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
 
     if (!fullName || fullName.length > 120) {
       return res.status(400).json({ message: "Full name is required (maximum 120 characters)." });
@@ -87,8 +89,10 @@ export async function register(req, res, next) {
 
 export async function login(req, res, next) {
   try {
-    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
-    const password = typeof req.body.password === "string" ? req.body.password : "";
+    const body =
+      req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
 
     if (!email || !password) {
       return res.status(400).json({ message: "Email and password are required." });

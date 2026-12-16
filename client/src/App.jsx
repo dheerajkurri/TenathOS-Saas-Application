@@ -5,13 +5,29 @@ import Dashboard from "./pages/Dashboard";
 
 export default function App() {
   const [page, setPage] = useState("landing");
+  const [session, setSession] = useState(null);
 
-  if (page === "dashboard") {
-    return <Dashboard onLogout={() => setPage("landing")} />;
+  if (session) {
+    return (
+      <Dashboard
+        user={session.user}
+        onLogout={() => {
+          setSession(null);
+          setPage("landing");
+        }}
+      />
+    );
   }
 
   if (page === "auth") {
-    return <AuthPage onSuccess={() => setPage("dashboard")} />;
+    return (
+      <AuthPage
+        onSuccess={(nextSession) => {
+          setSession(nextSession);
+          setPage("dashboard");
+        }}
+      />
+    );
   }
 
   return <LandingPage onGetStarted={() => setPage("auth")} />;

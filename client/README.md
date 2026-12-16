@@ -1,16 +1,23 @@
-# React + Vite
+# TenantOS client
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 19 and Vite frontend. The sign-in and create-account forms call the backend's `/api/auth/login` and `/api/auth/register` endpoints. The returned token and current user are held in React state and sent with authenticated API requests; the token is intentionally not persisted in browser storage, so a page reload requires signing in again.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Start the backend and MongoDB using the instructions in [`Backend/README.md`](../Backend/README.md). Then, from `client`:
 
-## React Compiler
+```powershell
+npm ci
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+The default API base is `http://localhost:5000/api`. Copy `.env.example` to `.env.local` to set `VITE_API_URL` before starting/building the client. The matching backend `CLIENT_ORIGIN` must allow the client origin.
 
-## Expanding the Oxlint configuration
+## Verification
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```powershell
+npm run lint
+npm run build
+```
+
+The dashboard profile uses the authenticated user's name and role. Dashboard metrics and sample member rows are presentation placeholders; they are not loaded from the API.

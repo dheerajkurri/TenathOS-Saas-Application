@@ -1,20 +1,70 @@
 import { useState } from "react";
 import "./AuthPage.css";
 
-export default function AuthPage() {
+const apiBaseUrl = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+
+export default function AuthPage({ onSuccess }) {
   const [mode, setMode] = useState("login");
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isLogin = mode === "login";
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
-    setMessage(
-      isLogin
-        ? "Login form submitted. Connect this form to your login API."
-        : "Registration form submitted. Connect this form to your registration API."
-    );
+    setMessage("");
+    setIsSubmitting(true);
+
+    const formData = new FormData(event.currentTarget);
+    const requestBody = {
+      email: formData.get("email"),
+      password: formData.get("password"),
+      ...(isLogin
+        ? {}
+        : {
+            fullName: formData.get("fullName"),
+            organizationName: formData.get("organizationName"),
+          }),
+    };
+
+    try {
+      const response = await fetch(
+        `${apiBaseUrl}/auth/${isLogin ? "login" : "register"}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(requestBody),
+        }
+      );
+      const result = await response.json();
+
+      if (!response.ok) {
+        setMessage(result.message || "Unable to authenticate. Please try again.");
+        return;
+      }
+
+      if (!result.token || !result.user) {
+        setMessage("The API returned an incomplete authentication response.");
+        return;
+      }
+
+      const profileResponse = await fetch(`${apiBaseUrl}/auth/me`, {
+        headers: { Authorization: `Bearer ${result.token}` },
+      });
+      const profile = await profileResponse.json();
+
+      if (!profileResponse.ok || !profile.user) {
+        setMessage(profile.message || "Unable to load the authenticated profile.");
+        return;
+      }
+
+      onSuccess({ token: result.token, user: profile.user });
+    } catch {
+      setMessage("Unable to reach the TenantOS API. Check the backend connection and try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   function changeMode(nextMode) {
@@ -113,7 +163,7 @@ export default function AuthPage() {
                 <label htmlFor="organization">Organization name</label>
                 <input
                   id="organization"
-                  name="organization"
+                  name="organizationName"
                   type="text"
                   placeholder="Acme Inc."
                   autoComplete="organization"
@@ -171,20 +221,13 @@ export default function AuthPage() {
               </label>
             )}
 
-            {isLogin && (
-              <label className="checkbox-label">
-                <input type="checkbox" name="rememberMe" />
-                <span>Keep me signed in</span>
-              </label>
-            )}
-
-            <button className="submit-button" type="submit">
-              {isLogin ? "Sign in" : "Create account"}
+            <button className="submit-button" type="submit" disabled={isSubmitting}>
+              {isSubmitting ? "Please wait..." : isLogin ? "Sign in" : "Create account"}
               <span aria-hidden="true">→</span>
             </button>
 
             {message && (
-              <p className="form-message" role="status">
+              <p className="form-message error" role="alert">
                 {message}
               </p>
             )}

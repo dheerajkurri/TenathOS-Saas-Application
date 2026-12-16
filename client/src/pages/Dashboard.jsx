@@ -1,6 +1,14 @@
 import "./Dashboard.css";
 
-export default function Dashboard({ onLogout }) {
+export default function Dashboard({ onLogout, user }) {
+  const initials = user.fullName
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
   return (
     <main className="dashboard">
       <aside className="dashboard-sidebar">
@@ -33,17 +41,17 @@ export default function Dashboard({ onLogout }) {
         <header className="dashboard-header">
           <div>
             <p className="dashboard-eyebrow">WORKSPACE OVERVIEW</p>
-            <h1>Welcome back, Alex</h1>
+            <h1>Welcome back, {user.fullName}</h1>
             <p className="dashboard-subtitle">
               Here’s what’s happening with your organization today.
             </p>
           </div>
 
-          <div className="dashboard-profile" aria-label="Signed in as Alex Morgan">
-            <span className="dashboard-avatar">AM</span>
+          <div className="dashboard-profile" aria-label={`Signed in as ${user.fullName}`}>
+            <span className="dashboard-avatar">{initials}</span>
             <div>
-              <strong>Alex Morgan</strong>
-              <span>Administrator</span>
+              <strong>{user.fullName}</strong>
+              <span>{user.role === "admin" ? "Administrator" : "Member"}</span>
             </div>
           </div>
         </header>

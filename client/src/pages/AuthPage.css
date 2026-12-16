@@ -414,6 +414,10 @@ a {
   margin: 12px 0 0;
   color: #28734f;
   font-size: 12px;
+}
+
+.form-message.error {
+  color: #b42318;
   line-height: 1.5;
 }
 
