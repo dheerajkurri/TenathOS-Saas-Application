@@ -3,21 +3,15 @@ import "./LandingPage.css";
 const loginOptions = [
   {
     icon: "A",
-    title: "Company Login",
-    description: "Admin and team workspace",
+    title: "Organization Admin",
+    description: "Create and administer your workspace",
     className: "company",
   },
   {
-    icon: "E",
-    title: "Employee Login",
-    description: "Accept invite or sign in",
+    icon: "M",
+    title: "Team Member",
+    description: "Sign in to your organization account",
     className: "employee",
-  },
-  {
-    icon: "S",
-    title: "Super Admin",
-    description: "Platform administration",
-    className: "admin",
   },
 ];
 
@@ -63,23 +57,20 @@ export default function LandingPage({ onGetStarted = () => {} }) {
       <section className="tenant-hero" id="top">
         <div className="tenant-hero-copy">
           <p className="tenant-eyebrow">
-            Multi-Tenant B2B Infrastructure · MongoDB · Socket.IO
+            Multi-Tenant Workspaces · Express · MongoDB
           </p>
 
           <h1>
-            Isolated B2B
+            A secure workspace
             <br />
-            workspaces built
+            for every
             <br />
-            for strict tenant
-            <br />
-            governance.
+            organization.
           </h1>
 
           <p className="tenant-intro">
-            TenantOS gives every organization its own scoped data boundary,
-            configurable role-based access control, encrypted session rotation,
-            and live Socket.IO event streams on a unified backend.
+            Sign in to your organization's workspace with JWT authentication
+            and role-based access for admins and members.
           </p>
 
           <div className="login-options">
@@ -107,10 +98,10 @@ export default function LandingPage({ onGetStarted = () => {} }) {
         >
           <div className="architecture-status">
             <span className="status-dot" />
-            <span>US-east-1</span>
+            <span>TenantOS</span>
             <span className="status-separator">·</span>
-            <span>Enterprise · 412 seats</span>
-            <span className="tenant-id">tenantId: 67a1...c981</span>
+            <span>JWT · Express · MongoDB</span>
+            <span className="tenant-id">organizationId: scoped</span>
           </div>
 
           <div className="architecture-scene">

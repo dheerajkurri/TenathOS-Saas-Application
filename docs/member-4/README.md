@@ -13,6 +13,7 @@ The frontend auth form previously displayed placeholder submission messages and 
 - Member creation hashes passwords and always assigns `member`; callers cannot supply a role. Public registration continues to create the first organization admin and ignores a supplied role.
 - Hardened auth body handling and bearer-token parsing, preserving `400` for invalid input and `401` for missing, invalid, malformed, or expired tokens.
 - Connected login/registration UI to the backend and verified the returned JWT with `/api/auth/me`. The session is held in React memory and dropped on sign-out; the dashboard profile now displays the authenticated user's name and role.
+- Replaced landing-page claims and login choices that did not match the implemented Express/MongoDB stack and `admin`/`member` roles.
 - Added real HTTP integration tests using a randomly suffixed MongoDB test database, an importable Postman collection, setup/API documentation, and a first-review slide outline.
 
 ## API summary
@@ -56,6 +57,8 @@ Executed on 2026-12-16 against the local MongoDB service:
 | `Backend`: `npm test` | Auth, RBAC, and tenant integration checks pass | **11 passed, 0 failed, 0 skipped** |
 | `client`: `npm run lint` | No lint errors | Passed |
 | `client`: `npm run build` | Production bundle created | Passed (Vite 8.4.2) |
+| Browser smoke test | Register, dashboard profile, sign out, then log in | Passed; admin profile displayed from API |
+| Landing-page claim check | Show only implemented roles/stack | Passed; no super-admin or Socket.IO claim |
 | Postman collection JSON parse | Importable JSON, all requests present | Passed; 18 requests |
 | `git diff --check` | No whitespace errors | Passed |
 
