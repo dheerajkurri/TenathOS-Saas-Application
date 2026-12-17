@@ -11,6 +11,12 @@ export default function App() {
     return (
       <Dashboard
         user={session.user}
+        token={session.token}
+        onUserUpdate={(updatedUser) =>
+          setSession((currentSession) =>
+            currentSession ? { ...currentSession, user: updatedUser } : currentSession
+          )
+        }
         onLogout={() => {
           setSession(null);
           setPage("landing");

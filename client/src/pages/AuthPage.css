@@ -421,6 +421,10 @@ a {
   line-height: 1.5;
 }
 
+.form-message.error {
+  color: #b42318;
+}
+
 .auth-switch {
   margin: 23px 0 0;
   color: #748094;

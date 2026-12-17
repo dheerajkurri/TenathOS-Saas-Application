@@ -120,3 +120,40 @@ export async function login(req, res, next) {
 export function getCurrentUser(req, res) {
   return res.status(200).json({ user: publicUser(req.user) });
 }
+
+export async function updateCurrentUser(req, res, next) {
+  try {
+    if (
+      !req.body ||
+      typeof req.body !== "object" ||
+      Array.isArray(req.body) ||
+      Object.keys(req.body).some((key) => key !== "fullName")
+    ) {
+      return res.status(400).json({ message: "Only the full name can be updated." });
+    }
+
+    const fullName = typeof req.body.fullName === "string" ? req.body.fullName.trim() : "";
+    if (!fullName || fullName.length > 120) {
+      return res.status(400).json({ message: "Full name is required (maximum 120 characters)." });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: { fullName } },
+      { returnDocument: "after", runValidators: true }
+    )
+      .select("fullName email organizationId role")
+      .lean();
+
+    if (!user) {
+      return res.status(404).json({ message: "User not found." });
+    }
+
+    return res.status(200).json({
+      message: "Profile updated successfully.",
+      user: publicUser(user),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}

@@ -47,6 +47,7 @@ The only roles in the current `User` schema are `admin` and `member`. Public reg
 | `POST /api/auth/register` | Public | Create an organization and its first admin; returns `201` and `{ message, token, user }` |
 | `POST /api/auth/login` | Public, rate-limited | Verify credentials; returns `200` and `{ message, token, user }` |
 | `GET /api/auth/me` | Authenticated | Return the current public profile |
+| `PATCH /api/auth/me` | Authenticated | Update only `{ "fullName": "..." }` on the current profile |
 | `GET /api/organizations/:organizationId` | Authenticated, own organization | Read own organization |
 | `PATCH /api/organizations/:organizationId` | Own organization admin | Update only `{ "name": "..." }` |
 | `GET /api/organizations/:organizationId/members` | Own organization admin | List members without password hashes |

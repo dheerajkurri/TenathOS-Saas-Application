@@ -1,6 +1,15 @@
+import { useState } from "react";
 import "./Dashboard.css";
 
-export default function Dashboard({ onLogout, user }) {
+const apiBaseUrl = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+
+export default function Dashboard({ onLogout, onUserUpdate, token, user }) {
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState(user.fullName);
+  const [profileMessage, setProfileMessage] = useState("");
+  const [profileMessageType, setProfileMessageType] = useState("error");
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
   const initials = user.fullName
     .split(/\s+/)
     .filter(Boolean)
@@ -8,6 +17,53 @@ export default function Dashboard({ onLogout, user }) {
     .slice(0, 2)
     .join("")
     .toUpperCase();
+
+  async function handleProfileSave(event) {
+    event.preventDefault();
+    setProfileMessage("");
+    setIsSavingProfile(true);
+
+    try {
+      const response = await fetch(`${apiBaseUrl}/auth/me`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ fullName: profileName }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        setProfileMessage(result.message || "Unable to update your profile.");
+        setProfileMessageType("error");
+        return;
+      }
+
+      if (!result.user || typeof result.user.fullName !== "string") {
+        setProfileMessage("The API returned an invalid profile.");
+        setProfileMessageType("error");
+        return;
+      }
+
+      onUserUpdate(result.user);
+      setProfileName(result.user.fullName);
+      setProfileMessage(result.message || "Profile updated successfully.");
+      setProfileMessageType("success");
+      setIsEditingProfile(false);
+    } catch {
+      setProfileMessage("Unable to reach the TenantOS API. Check the backend connection and try again.");
+      setProfileMessageType("error");
+    } finally {
+      setIsSavingProfile(false);
+    }
+  }
+
+  function cancelProfileEdit() {
+    setProfileName(user.fullName);
+    setProfileMessage("");
+    setIsEditingProfile(false);
+  }
 
   return (
     <main className="dashboard">
@@ -27,7 +83,7 @@ export default function Dashboard({ onLogout, user }) {
           <a className="dashboard-nav-link" href="#organizations">
             <span>▦</span> Organizations
           </a>
-          <a className="dashboard-nav-link" href="#settings">
+          <a className="dashboard-nav-link" href="#profile-settings">
             <span>⚙</span> Settings
           </a>
         </nav>
@@ -137,6 +193,75 @@ export default function Dashboard({ onLogout, user }) {
             <p>Manage your workspace information and preferences.</p>
           </div>
           <a href="#settings">Manage organization →</a>
+        </section>
+
+        <section className="dashboard-panel profile-settings" id="profile-settings">
+          <div className="dashboard-panel-heading">
+            <div>
+              <h2>Profile settings</h2>
+              <p>Update your account name.</p>
+            </div>
+            {!isEditingProfile && (
+              <button
+                className="dashboard-secondary-button"
+                type="button"
+                onClick={() => {
+                  setProfileName(user.fullName);
+                  setProfileMessage("");
+                  setIsEditingProfile(true);
+                }}
+              >
+                Edit profile
+              </button>
+            )}
+          </div>
+
+          {isEditingProfile ? (
+            <form className="profile-edit-form" onSubmit={handleProfileSave}>
+              <label htmlFor="profile-full-name">Full name</label>
+              <input
+                id="profile-full-name"
+                name="fullName"
+                type="text"
+                autoComplete="name"
+                maxLength={120}
+                required
+                value={profileName}
+                onChange={(event) => setProfileName(event.target.value)}
+              />
+              {profileMessage && (
+                <p className={`profile-message ${profileMessageType}`} role="alert">
+                  {profileMessage}
+                </p>
+              )}
+              <div className="profile-edit-actions">
+                <button className="dashboard-secondary-button" type="button" onClick={cancelProfileEdit} disabled={isSavingProfile}>
+                  Cancel
+                </button>
+                <button className="dashboard-secondary-button profile-save-button" type="submit" disabled={isSavingProfile}>
+                  {isSavingProfile ? "Saving..." : "Save changes"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="profile-summary">
+                <div>
+                  <span>Full name</span>
+                  <strong>{user.fullName}</strong>
+                </div>
+                <div>
+                  <span>Email</span>
+                  <strong>{user.email}</strong>
+                </div>
+              </div>
+              {profileMessage && (
+                <p className={`profile-message ${profileMessageType}`} role="status">
+                  {profileMessage}
+                </p>
+              )}
+            </>
+          )}
         </section>
       </section>
     </main>

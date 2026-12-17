@@ -183,6 +183,38 @@ test("valid JWT grants profile access without exposing the password hash", async
   assert.equal("passwordHash" in result.body.user, false);
 });
 
+test("authenticated users can update only their own full name", async () => {
+  const account = await registerAccount("profile-update@example.test");
+  const profileUrl = "/api/auth/me";
+  const updated = await request(profileUrl, {
+    method: "PATCH",
+    token: account.body.token,
+    body: { fullName: "  Updated Name  " },
+  });
+  const attempts = await Promise.all([
+    request(profileUrl, {
+      method: "PATCH",
+      token: account.body.token,
+      body: { fullName: "Changed", role: "admin" },
+    }),
+    request(profileUrl, {
+      method: "PATCH",
+      token: account.body.token,
+      body: { fullName: "   " },
+    }),
+    request(profileUrl, { method: "PATCH", body: { fullName: "Unauthenticated" } }),
+  ]);
+  const savedUser = await User.findById(account.body.user.id).lean();
+
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.user.fullName, "Updated Name");
+  assert.equal(updated.body.user.email, "profile-update@example.test");
+  assert.equal("passwordHash" in updated.body.user, false);
+  assert.deepEqual(attempts.map((result) => result.status), [400, 400, 401]);
+  assert.equal(savedUser.fullName, "Updated Name");
+  assert.equal(savedUser.role, "admin");
+});
+
 test("organization access is scoped to the authenticated tenant for reads and writes", async () => {
   const first = await registerAccount("first@example.test");
   const second = await registerAccount("second@example.test");

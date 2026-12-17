@@ -13,6 +13,7 @@ The dashboard still contains sample metrics and member rows; billing, invitation
 - **Multi-Tenant Architecture** – Supports multiple organizations within a single application.
 - **Tenant Isolation** – Ensures organizations can access only their authorized data.
 - **Authentication & Authorization** – Secure JWT-based authentication.
+- **Profile Settings** – Authenticated users can update their display name.
 - **Role-Based Access Control (RBAC)** – Permission management based on user roles.
 - **Organization Management** – Create, manage, and administer organizations.
 - **User Management** – Manage users and assign roles within organizations.
@@ -75,12 +76,15 @@ The dashboard still contains sample metrics and member rows; billing, invitation
                  |         |         |
               Users     Users     Users
               Data      Data      Data
+```
 
 ## Project Structure
 
 ```text
 TenantOS/
 ├── Backend/
+│   ├── .env.example
+│   ├── package.json
 │   ├── src/
 │   │   ├── config/
 │   │   ├── controllers/
@@ -89,18 +93,25 @@ TenantOS/
 │   │   └── routes/
 │   └── test/
 ├── client/
+│   ├── .env.example
+│   ├── public/
 │   └── src/
+│       ├── assets/
 │       └── pages/
 ├── docs/
 │   └── member-4/
 └── README.md
 ```
+
 ## Installation and Setup
 
 1. Install Node.js 20+ and start MongoDB (local or Atlas).
 2. In `Backend`, run `npm ci`, copy `.env.example` to `.env`, configure `MONGODB_URI` and a private `JWT_SECRET`, then run `npm run dev`.
 3. In `client`, run `npm ci` and `npm run dev`. The default API URL is `http://localhost:5000/api`.
 4. See [Backend/README.md](Backend/README.md) for environment variables and API details, and [client/README.md](client/README.md) for frontend setup.
+
+The backend integration tests use a local MongoDB test database; see [Backend/README.md](Backend/README.md) for test setup.
+
 ## Security
 
 Implemented controls include:
