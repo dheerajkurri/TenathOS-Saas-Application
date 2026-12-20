@@ -69,7 +69,11 @@ async function request(path, { method = "GET", token, body } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-  return { status: response.status, body: await response.json() };
+  return {
+    status: response.status,
+    requestId: response.headers.get("x-request-id"),
+    body: await response.json(),
+  };
 }
 
 async function registerAccount(email, extraFields = {}) {
@@ -151,6 +155,14 @@ test("login accepts correct credentials and rejects incorrect credentials", asyn
   assert.equal("passwordHash" in success.body.user, false);
   assert.equal(failure.status, 401);
   assert.equal(missingBody.status, 400);
+});
+
+test("API responses include a traceable request ID", async () => {
+  const result = await request("/api/not-a-route");
+
+  assert.equal(result.status, 404);
+  assert.match(result.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(result.body.requestId, result.requestId);
 });
 
 test("protected profile rejects missing, malformed, invalid, and expired JWTs", async () => {
