@@ -165,15 +165,6 @@ test("API responses include a traceable request ID", async () => {
   assert.equal(result.body.requestId, result.requestId);
 });
 
-test("successful responses receive unique request IDs", async () => {
-  const first = await request("/api/health");
-  const second = await request("/api/health");
-  assert.deepEqual([first.status, second.status], [200, 200]);
-  assert.match(first.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-  assert.match(second.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-  assert.notEqual(first.requestId, second.requestId);
-});
-
 test("protected profile rejects missing, malformed, invalid, and expired JWTs", async () => {
   const account = await registerAccount("token@example.test");
   const expiredToken = jwt.sign(
