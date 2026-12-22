@@ -60,3 +60,35 @@ Requires `Authorization: Bearer <token>`. Returns the authenticated user's publi
 Returns `{ "status": "ok" }` when the API is running.
 
 JWTs expire according to `JWT_EXPIRES_IN` (one hour by default). Passwords are hashed before storage. User records reference an organization so application data can be scoped to the authenticated user's `organizationId`.
+
+### `GET /api/dashboard`
+
+Requires `Authorization: Bearer <token>`. Returns the authenticated user's organization name, tenant-scoped user counts, and up to five most recently joined users. Tenant scope is derived from the verified user's database record; the request cannot select a different organization.
+
+```json
+{
+  "dashboard": {
+    "organization": { "id": "organization-id", "name": "Acme Inc." },
+    "metrics": { "totalUsers": 8, "adminCount": 2, "memberCount": 6 },
+    "recentUsers": [
+      {
+        "id": "user-id",
+        "fullName": "Jordan Lee",
+        "email": "jordan@example.com",
+        "role": "member",
+        "joinedAt": "2026-12-21T12:00:00.000Z"
+      }
+    ]
+  }
+}
+```
+
+## Dashboard API tests
+
+The integration tests use a generated database name under the dedicated `tenantos_member4_test` database prefix and remove only that generated database.
+
+```powershell
+$env:MONGODB_TEST_URI = "mongodb://127.0.0.1:27017/tenantos_member4_test"
+npm run check
+npm test
+```
