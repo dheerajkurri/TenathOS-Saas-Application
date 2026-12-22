@@ -52,6 +52,7 @@ The only roles in the current `User` schema are `admin` and `member`. Public reg
 | `PATCH /api/organizations/:organizationId` | Own organization admin | Update only `{ "name": "..." }` |
 | `GET /api/organizations/:organizationId/members` | Own organization admin | List members without password hashes |
 | `POST /api/organizations/:organizationId/members` | Own organization admin | Create a member from `{ fullName, email, password }`; role is server-assigned |
+| `GET /api/dashboard` | Authenticated | Return the current tenant's summary and recent users |
 
 Organization routes compare the requested ID with the authenticated user's database-backed `organizationId`. A different tenant receives `403`, and organization writes query by the authenticated organization ID. Invalid input returns `400`, missing or invalid credentials return `401`, and insufficient role or cross-tenant access returns `403`.
 
@@ -86,3 +87,27 @@ npm test
 ```
 
 The importable Postman collection is in [`docs/member-4/TenantOS-Member-4.postman_collection.json`](../docs/member-4/TenantOS-Member-4.postman_collection.json). See [`docs/member-4/README.md`](../docs/member-4/README.md) for verified test results and limitations.
+
+### `GET /api/dashboard`
+
+Requires `Authorization: Bearer <token>`. Returns the authenticated user's organization name, tenant-scoped user counts, and up to five most recently joined users. Tenant scope is derived from the verified user's database record; the request cannot select a different organization.
+
+```json
+{
+  "dashboard": {
+    "organization": { "id": "organization-id", "name": "Acme Inc." },
+    "metrics": { "totalUsers": 8, "adminCount": 2, "memberCount": 6 },
+    "recentUsers": [
+      {
+        "id": "user-id",
+        "fullName": "Jordan Lee",
+        "email": "jordan@example.com",
+        "role": "member",
+        "joinedAt": "2026-12-21T12:00:00.000Z"
+      }
+    ]
+  }
+}
+```
+
+The dashboard endpoint uses the authenticated user's database-backed organization ID and does not accept a tenant ID from the request. Integration tests verify authentication, tenant isolation, response fields, and the five-user limit.
