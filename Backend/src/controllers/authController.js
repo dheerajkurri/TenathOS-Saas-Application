@@ -3,8 +3,17 @@ import jwt from "jsonwebtoken";
 import { config } from "../config/env.js";
 import Organization from "../models/Organization.js";
 import User from "../models/User.js";
+import {
+  firstValidationError,
+  hasOnlyFields,
+  normalizeEmail,
+  normalizeName,
+  normalizeRequestBody,
+  validateEmail,
+  validateName,
+  validatePassword,
+} from "../utils/requestValidation.js";
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const passwordRounds = 12;
 
 function createToken(user) {
@@ -25,35 +34,18 @@ function publicUser(user) {
 
 export async function register(req, res, next) {
   try {
-    const body =
-      req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
-    const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
-    const organizationName =
-      typeof body.organizationName === "string"
-        ? body.organizationName.trim()
-        : "";
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const body = normalizeRequestBody(req.body);
+    const fullName = normalizeName(body.fullName);
+    const organizationName = normalizeName(body.organizationName);
+    const email = normalizeEmail(body.email);
     const password = typeof body.password === "string" ? body.password : "";
-
-    if (!fullName || fullName.length > 120) {
-      return res.status(400).json({ message: "Full name is required (maximum 120 characters)." });
-    }
-
-    if (!organizationName || organizationName.length > 120) {
-      return res
-        .status(400)
-        .json({ message: "Organization name is required (maximum 120 characters)." });
-    }
-
-    if (email.length > 254 || !emailPattern.test(email)) {
-      return res.status(400).json({ message: "Enter a valid email address." });
-    }
-
-    if (password.length < 8 || password.length > 72) {
-      return res
-        .status(400)
-        .json({ message: "Password must be between 8 and 72 characters." });
-    }
+    const validationError = firstValidationError(
+      validateName(fullName, "Full name"),
+      validateName(organizationName, "Organization name"),
+      validateEmail(email),
+      validatePassword(password)
+    );
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const existingUser = await User.exists({ email });
     if (existingUser) {
@@ -89,9 +81,8 @@ export async function register(req, res, next) {
 
 export async function login(req, res, next) {
   try {
-    const body =
-      req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const body = normalizeRequestBody(req.body);
+    const email = normalizeEmail(body.email);
     const password = typeof body.password === "string" ? body.password : "";
 
     if (!email || !password) {
@@ -123,19 +114,13 @@ export function getCurrentUser(req, res) {
 
 export async function updateCurrentUser(req, res, next) {
   try {
-    if (
-      !req.body ||
-      typeof req.body !== "object" ||
-      Array.isArray(req.body) ||
-      Object.keys(req.body).some((key) => key !== "fullName")
-    ) {
+    if (!hasOnlyFields(req.body, ["fullName"])) {
       return res.status(400).json({ message: "Only the full name can be updated." });
     }
 
-    const fullName = typeof req.body.fullName === "string" ? req.body.fullName.trim() : "";
-    if (!fullName || fullName.length > 120) {
-      return res.status(400).json({ message: "Full name is required (maximum 120 characters)." });
-    }
+    const fullName = normalizeName(req.body.fullName);
+    const validationError = validateName(fullName, "Full name");
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const user = await User.findByIdAndUpdate(
       req.user._id,

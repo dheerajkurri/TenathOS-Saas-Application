@@ -1,8 +1,16 @@
 import bcrypt from "bcryptjs";
 import Organization from "../models/Organization.js";
 import User from "../models/User.js";
+import {
+  firstValidationError,
+  hasOnlyFields,
+  normalizeEmail,
+  normalizeName,
+  validateEmail,
+  validateName,
+  validatePassword,
+} from "../utils/requestValidation.js";
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const passwordRounds = 12;
 
 function publicMember(user) {
@@ -36,21 +44,13 @@ export async function getOrganization(req, res, next) {
 
 export async function updateOrganization(req, res, next) {
   try {
-    if (
-      !req.body ||
-      typeof req.body !== "object" ||
-      Array.isArray(req.body) ||
-      Object.keys(req.body).some((key) => key !== "name")
-    ) {
+    if (!hasOnlyFields(req.body, ["name"])) {
       return res.status(400).json({ message: "Only the organization name can be updated." });
     }
 
-    const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
-    if (!name || name.length > 120) {
-      return res
-        .status(400)
-        .json({ message: "Organization name is required (maximum 120 characters)." });
-    }
+    const name = normalizeName(req.body.name);
+    const validationError = validateName(name, "Organization name");
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const organization = await Organization.findOneAndUpdate(
       { _id: req.user.organizationId },
@@ -88,35 +88,21 @@ export async function listMembers(req, res, next) {
 
 export async function createMember(req, res, next) {
   try {
-    if (
-      !req.body ||
-      typeof req.body !== "object" ||
-      Array.isArray(req.body) ||
-      Object.prototype.hasOwnProperty.call(req.body, "role") ||
-      Object.keys(req.body).some((key) => !["fullName", "email", "password"].includes(key))
-    ) {
+    if (!hasOnlyFields(req.body, ["fullName", "email", "password"])) {
       return res.status(400).json({
         message: "Role is assigned by the server; provide member details only.",
       });
     }
 
-    const fullName = typeof req.body.fullName === "string" ? req.body.fullName.trim() : "";
-    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const fullName = normalizeName(req.body.fullName);
+    const email = normalizeEmail(req.body.email);
     const password = typeof req.body.password === "string" ? req.body.password : "";
-
-    if (!fullName || fullName.length > 120) {
-      return res.status(400).json({ message: "Full name is required (maximum 120 characters)." });
-    }
-
-    if (email.length > 254 || !emailPattern.test(email)) {
-      return res.status(400).json({ message: "Enter a valid email address." });
-    }
-
-    if (password.length < 8 || password.length > 72) {
-      return res
-        .status(400)
-        .json({ message: "Password must be between 8 and 72 characters." });
-    }
+    const validationError = firstValidationError(
+      validateName(fullName, "Full name"),
+      validateEmail(email),
+      validatePassword(password)
+    );
+    if (validationError) return res.status(400).json({ message: validationError });
 
     if (await User.exists({ email })) {
       return res.status(409).json({ message: "An account with this email already exists." });
