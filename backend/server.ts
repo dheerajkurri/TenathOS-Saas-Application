@@ -21,16 +21,18 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
   const projectRoot = path.resolve(import.meta.dirname, '..');
+  const clientDir = path.resolve(projectRoot, 'client');
 
   if (!isProd) {
     const vite = await createViteServer({
-      configFile: path.resolve(projectRoot, 'frontend', 'vite.config.ts'),
+      configFile: path.resolve(clientDir, 'vite.config.js'),
+      root: clientDir,
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(projectRoot, 'dist');
+    const distDir = path.resolve(clientDir, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
