@@ -43,7 +43,7 @@ async function req(
 
   const setCookie = res.headers.get('set-cookie') || '';
   const data = await res.json().catch(() => ({}));
-  return { status: res.status, data, setCookie };
+  return { status: res.status, data, setCookie, cacheControl: res.headers.get('cache-control') };
 }
 
 function extractCookieValue(setCookie: string): string {
@@ -73,6 +73,28 @@ async function runTests() {
   };
 
   try {
+    const health = await req('/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.data.status, 'ok');
+    assert.equal(health.data.dependencies.database.status, 'ok');
+    assert.equal(health.data.dependencies.database.mode, 'local_file');
+    assert.ok(Number.isFinite(Date.parse(health.data.timestamp)));
+    assert.equal(health.cacheControl, 'no-store');
+    pass('Readiness reports database health and backend mode');
+
+    const live = await req('/api/health/live');
+    assert.equal(live.status, 200);
+    assert.equal(live.data.status, 'ok');
+    assert.ok(Number.isInteger(live.data.uptimeSeconds));
+    assert.ok(Number.isFinite(Date.parse(live.data.timestamp)));
+    assert.equal(live.cacheControl, 'no-store');
+    pass('Liveness remains available independently of readiness');
+
+    const ready = await req('/api/health/ready');
+    assert.equal(ready.status, 200);
+    assert.equal(ready.data.dependencies.database.status, 'ok');
+    pass('Dedicated readiness probe reports dependency status');
+
     // 1. Unauthorized access rejected
     const unauthRes = await req('/api/tenants/dashboard');
     assert.equal(unauthRes.status, 401);

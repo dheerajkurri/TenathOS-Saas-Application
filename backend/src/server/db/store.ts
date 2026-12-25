@@ -130,6 +130,11 @@ class TenantOSDatabase {
     return this.mode;
   }
 
+  public getHealth(): { status: 'ok' | 'unavailable'; mode: 'mongodb' | 'local_file' } {
+    const connected = this.initialized && (this.mode !== 'mongodb' || mongoose.connection.readyState === 1);
+    return { status: connected ? 'ok' : 'unavailable', mode: this.mode };
+  }
+
   public async connect(): Promise<void> {
     if (this.initialized) return;
 

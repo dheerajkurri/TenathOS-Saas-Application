@@ -3,6 +3,7 @@ import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { apiRateLimiter, noSqlSanitizeMiddleware } from './middleware/security.ts';
+import { db } from './db/store.ts';
 import authRoutes from './routes/auth.ts';
 import billingRoutes from './routes/billing.ts';
 import employeeRoutes from './routes/employees.ts';
@@ -53,10 +54,28 @@ export function createApiApp(): express.Express {
   app.use(cookieParser());
   app.use(noSqlSanitizeMiddleware);
 
-  // Health probe
-  app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'TenantOS API', timestamp: new Date().toISOString() });
+  app.get('/api/health/live', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({
+      status: 'ok',
+      service: 'TenantOS API',
+      uptimeSeconds: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
   });
+
+  const readinessHandler = (_req: Request, res: Response) => {
+    const database = db.getHealth();
+    const ready = database.status === 'ok';
+    res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({
+      status: ready ? 'ok' : 'unavailable',
+      service: 'TenantOS API',
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor(process.uptime()),
+      dependencies: { database },
+    });
+  };
+  app.get('/api/health', readinessHandler);
+  app.get('/api/health/ready', readinessHandler);
 
   // Rate limit API traffic
   app.use('/api', apiRateLimiter);
