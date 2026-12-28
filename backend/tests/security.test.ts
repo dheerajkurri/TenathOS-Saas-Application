@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -6,9 +7,12 @@ import path from 'node:path';
 
 // Configure isolated test environment BEFORE importing app/db modules
 const tempDbFile = path.join(os.tmpdir(), `tenantos-test-${Date.now()}.json`);
+const tempProofDirectory = path.join(os.tmpdir(), `tenantos-proofs-${Date.now()}`);
 process.env.NODE_ENV = 'test';
 process.env.TENANTOS_DB_PATH = tempDbFile;
 process.env.MONGODB_URI = '';
+process.env.GOV_PROOF_ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
+process.env.GOV_PROOF_STORAGE_DIR = tempProofDirectory;
 
 const { createApiApp } = await import('../src/server/app.ts');
 const { db } = await import('../src/server/db/store.ts');
@@ -50,6 +54,10 @@ function extractCookieValue(setCookie: string): string {
   return setCookie.split(';')[0] || '';
 }
 
+function proofUpload(contents = '%PDF-1.4\nTenantOS test proof'): { mimeType: string; contentBase64: string } {
+  return { mimeType: 'application/pdf', contentBase64: Buffer.from(contents).toString('base64') };
+}
+
 async function runTests() {
   await db.connect();
   await seedSystemData();
@@ -67,6 +75,7 @@ async function runTests() {
   });
 
   const results: string[] = [];
+  let superToken = '';
   const pass = (name: string) => {
     results.push(`PASS: ${name}`);
     console.log(`  [PASS] ${name}`);
@@ -108,7 +117,19 @@ async function runTests() {
     assert.equal(nosqlRes.status, 400);
     pass('Sanitizes and blocks NoSQL operator injection payloads');
 
-    // 3. Register Company A + OTP Verification
+    const missingProof = await req('/api/auth/register-company', {
+      method: 'POST',
+      body: {
+        companyName: 'Missing Proof Corp',
+        fullName: 'Missing Owner',
+        email: 'missing@tenantos.test',
+        password: 'Password123',
+      },
+    });
+    assert.equal(missingProof.status, 400);
+    pass('Requires a business-license upload for company registration');
+
+    // 3. Register Company A; email verification alone does not activate workspace access
     const regA = await req('/api/auth/register-company', {
       method: 'POST',
       body: {
@@ -119,6 +140,7 @@ async function runTests() {
         fullName: 'Alice Owner',
         email: 'alice@alpha.test',
         password: 'Password123',
+        businessLicense: proofUpload(),
       },
     });
     assert.equal(regA.status, 201);
@@ -137,11 +159,50 @@ async function runTests() {
       body: { email: 'alice@alpha.test', otp: regA.data.devOtpPreview },
     });
     assert.equal(verifyA.status, 200);
-    assert.ok(verifyA.data.accessToken);
-    const tokenA = verifyA.data.accessToken as string;
-    const tenantAId = verifyA.data.tenant._id as string;
-    const cookieA = extractCookieValue(verifyA.setCookie);
-    pass('Company A registered, email OTP verified, and JWT session issued');
+    assert.equal(verifyA.data.verificationPending, true);
+    assert.equal(verifyA.data.accessToken, undefined);
+    const proofPendingLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'alice@alpha.test', password: 'Password123' },
+    });
+    assert.equal(proofPendingLogin.status, 403);
+    assert.equal(proofPendingLogin.data.code, 'GOVERNMENT_PROOF_PENDING');
+    pass('Company account remains gated until its business license is reviewed');
+
+    const claim1 = await req('/api/auth/claim-superadmin', {
+      method: 'POST',
+      body: { fullName: 'Root Architect', email: 'root@tenantos.test', password: 'SuperPassword99' },
+    });
+    assert.equal(claim1.status, 201);
+    superToken = claim1.data.accessToken as string;
+
+    const companyProofs = await req('/api/superadmin/government-proofs', { token: superToken });
+    assert.equal(companyProofs.status, 200);
+    assert.equal(companyProofs.data.proofs.length, 1);
+    const proofAId = companyProofs.data.proofs[0]._id as string;
+    const proofA = await req(`/api/superadmin/government-proofs/${proofAId}/file`, { token: superToken });
+    assert.equal(proofA.status, 200);
+    assert.equal(Buffer.from(proofA.data.contentBase64, 'base64').toString(), '%PDF-1.4\nTenantOS test proof');
+
+    const approveProofA = await req(`/api/superadmin/government-proofs/${proofAId}/review`, {
+      method: 'PATCH',
+      token: superToken,
+      body: { status: 'approved' },
+    });
+    assert.equal(approveProofA.status, 200);
+    const loginA = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'alice@alpha.test', password: 'Password123' },
+    });
+    assert.equal(loginA.status, 200);
+    const tokenA = loginA.data.accessToken as string;
+    const tenantAId = loginA.data.tenant._id as string;
+    const cookieA = extractCookieValue(loginA.setCookie);
+    const removedCompanyProof = await req(`/api/superadmin/government-proofs/${proofAId}/file`, {
+      token: superToken,
+    });
+    assert.equal(removedCompanyProof.status, 404);
+    pass('Super Admin approval activates the company and deletes the encrypted license file');
 
     // 4. Refresh token rotation & replay detection
     const refresh1 = await req('/api/auth/refresh', { method: 'POST', cookie: cookieA });
@@ -163,6 +224,7 @@ async function runTests() {
         fullName: 'Bob Owner',
         email: 'bob@beta.test',
         password: 'Password456',
+        businessLicense: proofUpload('%PDF-1.4\nBeta test proof'),
       },
     });
     assert.equal(regB.status, 201);
@@ -171,9 +233,24 @@ async function runTests() {
       body: { email: 'bob@beta.test', otp: regB.data.devOtpPreview },
     });
     assert.equal(verifyB.status, 200);
-    const tokenB = verifyB.data.accessToken as string;
-    const tenantBId = verifyB.data.tenant._id as string;
-    const ownerBId = verifyB.data.user._id as string;
+    assert.equal(verifyB.data.verificationPending, true);
+    const companyProofsB = await req('/api/superadmin/government-proofs', { token: superToken });
+    const proofB = companyProofsB.data.proofs.find((proof: any) => proof.companyName === 'Beta Kestrel Labs');
+    assert.ok(proofB);
+    const approveProofB = await req(`/api/superadmin/government-proofs/${proofB._id}/review`, {
+      method: 'PATCH',
+      token: superToken,
+      body: { status: 'approved' },
+    });
+    assert.equal(approveProofB.status, 200);
+    const loginB = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'bob@beta.test', password: 'Password456' },
+    });
+    assert.equal(loginB.status, 200);
+    const tokenB = loginB.data.accessToken as string;
+    const tenantBId = loginB.data.tenant._id as string;
+    const ownerBId = loginB.data.user._id as string;
     assert.notEqual(tenantAId, tenantBId);
     pass('Company B registered independently with distinct tenantId');
 
@@ -259,16 +336,52 @@ async function runTests() {
         jobTitle: 'Backend Engineer',
         department: 'Engineering',
         password: 'Password789',
+        aadhaar: proofUpload('%PDF-1.4\nFictional test Aadhaar document'),
       },
     });
     assert.equal(acceptRes.status, 201);
+    assert.match(acceptRes.data.message, /company owner/i);
 
     const loginEmp = await req('/api/auth/login', {
       method: 'POST',
       body: { email: 'charlie@alpha.test', password: 'Password789' },
     });
-    assert.equal(loginEmp.status, 200);
-    const empToken = loginEmp.data.accessToken as string;
+    assert.equal(loginEmp.status, 403);
+    assert.equal(loginEmp.data.code, 'GOVERNMENT_PROOF_PENDING');
+    const pendingEmployeeProofs = await req('/api/employees/government-proofs', { token: tokenA });
+    assert.equal(pendingEmployeeProofs.status, 200);
+    assert.equal(pendingEmployeeProofs.data.proofs.length, 1);
+    const employeeProofId = pendingEmployeeProofs.data.proofs[0]._id as string;
+    const employeeProofDownload = await req(`/api/employees/government-proofs/${employeeProofId}/file`, {
+      token: tokenA,
+    });
+    assert.equal(employeeProofDownload.status, 200);
+    assert.equal(
+      Buffer.from(employeeProofDownload.data.contentBase64, 'base64').toString(),
+      '%PDF-1.4\nFictional test Aadhaar document'
+    );
+    const crossTenantEmployeeProof = await req(`/api/employees/government-proofs/${employeeProofId}/file`, {
+      token: tokenB,
+    });
+    assert.equal(crossTenantEmployeeProof.status, 404);
+    const approveEmployeeProof = await req(`/api/employees/government-proofs/${employeeProofId}/review`, {
+      method: 'PATCH',
+      token: tokenA,
+      body: { status: 'approved' },
+    });
+    assert.equal(approveEmployeeProof.status, 200);
+    const employeeProofRecord = await db.findById('governmentProofs', employeeProofId);
+    assert.equal(employeeProofRecord?.storageKey, null);
+
+    const employeeLoginAfterApproval = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'charlie@alpha.test', password: 'Password789' },
+    });
+    assert.equal(employeeLoginAfterApproval.status, 200);
+    const empToken = employeeLoginAfterApproval.data.accessToken as string;
+    const employeeReviewerBlocked = await req('/api/employees/government-proofs', { token: empToken });
+    assert.equal(employeeReviewerBlocked.status, 403);
+    pass('Company Owner can review employee Aadhaar; employee accounts cannot access the review queue');
 
     // Employee can view dashboard, but CANNOT invite users, change billing, or access Super Admin
     const empDash = await req('/api/tenants/dashboard', { token: empToken });
@@ -290,7 +403,42 @@ async function runTests() {
 
     const empSuperBlocked = await req('/api/superadmin/overview', { token: empToken });
     assert.equal(empSuperBlocked.status, 403);
-    pass('Employee invitation acceptance works and RBAC blocks unauthorized privilege operations');
+    pass('Employee account stays pending until company approval, then RBAC blocks unauthorized operations');
+
+    const rejectedInvite = await req('/api/employees/invitations', {
+      method: 'POST',
+      token: tokenA,
+      body: { email: 'dana@alpha.test', roleId: empRoleA._id },
+    });
+    assert.equal(rejectedInvite.status, 201);
+    const rejectedAccept = await req('/api/employees/invitations/accept', {
+      method: 'POST',
+      body: {
+        token: rejectedInvite.data.devInviteToken,
+        fullName: 'Dana Member',
+        jobTitle: 'Analyst',
+        department: 'Operations',
+        password: 'Password901',
+        aadhaar: proofUpload('%PDF-1.4\nFictional rejected test document'),
+      },
+    });
+    assert.equal(rejectedAccept.status, 201);
+    const danaProofs = await req('/api/employees/government-proofs', { token: tokenA });
+    const danaProof = danaProofs.data.proofs.find((proof: any) => proof.email === 'dana@alpha.test');
+    assert.ok(danaProof);
+    const rejectEmployeeProof = await req(`/api/employees/government-proofs/${danaProof._id}/review`, {
+      method: 'PATCH',
+      token: tokenA,
+      body: { status: 'rejected' },
+    });
+    assert.equal(rejectEmployeeProof.status, 200);
+    const rejectedEmployeeLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'dana@alpha.test', password: 'Password901' },
+    });
+    assert.equal(rejectedEmployeeLogin.status, 403);
+    assert.equal(rejectedEmployeeLogin.data.code, 'GOVERNMENT_PROOF_REJECTED');
+    pass('Rejected Aadhaar proof is deleted and the employee remains blocked from sign-in');
 
     // 9. Audit Log Tenant Isolation & Sensitive Data Hygiene
     const auditA = await req('/api/observability/audit-logs', { token: tokenA });
@@ -302,13 +450,6 @@ async function runTests() {
     pass('Audit logs are strictly tenant-isolated and sanitized of secrets');
 
     // 10. Super Admin One-Time Bootstrap & Lockout
-    const claim1 = await req('/api/auth/claim-superadmin', {
-      method: 'POST',
-      body: { fullName: 'Root Architect', email: 'root@tenantos.test', password: 'SuperPassword99' },
-    });
-    assert.equal(claim1.status, 201);
-    const superToken = claim1.data.accessToken as string;
-
     // Second claim attempt must fail (409)
     const claim2 = await req('/api/auth/claim-superadmin', {
       method: 'POST',
@@ -327,6 +468,7 @@ async function runTests() {
     if (fs.existsSync(tempDbFile)) {
       fs.unlinkSync(tempDbFile);
     }
+    fs.rmSync(tempProofDirectory, { recursive: true, force: true });
   }
 }
 
@@ -335,5 +477,6 @@ runTests().catch((err) => {
   if (fs.existsSync(tempDbFile)) {
     fs.unlinkSync(tempDbFile);
   }
+  fs.rmSync(tempProofDirectory, { recursive: true, force: true });
   process.exit(1);
 });

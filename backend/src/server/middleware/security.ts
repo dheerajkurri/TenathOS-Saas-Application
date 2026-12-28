@@ -148,6 +148,18 @@ export async function requireAuth(
     res.status(403).json({ error: 'This organization workspace is currently suspended.' });
     return;
   }
+  if (
+    hydrated.tenant &&
+    hydrated.tenant.verificationStatus &&
+    hydrated.tenant.verificationStatus !== 'approved' &&
+    !hydrated.safeUser.isSuperAdmin
+  ) {
+    res.status(403).json({
+      error: 'Your company business license has not been approved yet.',
+      code: `COMPANY_PROOF_${hydrated.tenant.verificationStatus.toUpperCase()}`,
+    });
+    return;
+  }
 
   req.user = hydrated.safeUser;
   req.tenant = hydrated.tenant;

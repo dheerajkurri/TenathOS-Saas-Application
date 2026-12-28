@@ -50,6 +50,8 @@ export function createApiApp(): express.Express {
     })
   );
 
+  app.use('/api/auth/register-company', express.json({ limit: '7mb' }));
+  app.use('/api/employees/invitations/accept', express.json({ limit: '7mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
   app.use(noSqlSanitizeMiddleware);
@@ -97,6 +99,10 @@ export function createApiApp(): express.Express {
   // Safe centralized error handler (never leaks stack traces or secrets)
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = err instanceof Error ? err.message : 'Unexpected server error.';
+    if (typeof err === 'object' && err !== null && 'type' in err && err.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Government proof upload exceeds the 5 MB file limit.' });
+      return;
+    }
     if (message === 'Not allowed by CORS') {
       res.status(403).json({ error: 'Origin not allowed.' });
       return;

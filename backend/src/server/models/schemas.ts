@@ -1,6 +1,7 @@
 import mongoose, { Schema, type Model } from 'mongoose';
 import type {
   AuditLogDoc,
+  GovernmentProofDoc,
   InvitationDoc,
   NotificationDoc,
   PermissionDoc,
@@ -23,6 +24,7 @@ const tenantSchema = new Schema<TenantDoc>(
     country: { type: String, default: 'United States', maxlength: 80 },
     timezone: { type: String, default: 'UTC', maxlength: 80 },
     status: { type: String, enum: ['active', 'suspended'], default: 'active', index: true },
+    verificationStatus: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'approved', index: true },
     ownerId: { type: String, required: true, index: true },
     planCode: {
       type: String,
@@ -70,6 +72,7 @@ const userSchema = new Schema<UserDoc>(
     isSuperAdmin: { type: Boolean, default: false, index: true },
     isVerified: { type: Boolean, default: false },
     status: { type: String, enum: ['active', 'suspended', 'pending'], default: 'pending', index: true },
+    verificationStatus: { type: String, enum: ['pending', 'approved', 'rejected'], default: null, index: true },
     otpHash: { type: String, default: null },
     otpExpiresAt: { type: String, default: null },
     otpPurpose: { type: String, enum: ['verify_email', 'reset_password', null], default: null },
@@ -218,6 +221,20 @@ const tenantSettingsSchema = new Schema<TenantSettingsDoc>({
   updatedAt: { type: String, required: true },
 });
 
+const governmentProofSchema = new Schema<GovernmentProofDoc>({
+  tenantId: { type: String, required: true, index: true },
+  subjectType: { type: String, enum: ['company', 'employee'], required: true, index: true },
+  subjectId: { type: String, required: true, index: true },
+  documentType: { type: String, enum: ['business_license', 'aadhaar'], required: true },
+  status: { type: String, enum: ['pending', 'approved', 'rejected'], required: true, index: true },
+  storageKey: { type: String, default: null },
+  mimeType: { type: String, enum: ['application/pdf', 'image/jpeg', 'image/png'], required: true },
+  uploadedAt: { type: String, required: true },
+  reviewedBy: { type: String, default: null },
+  reviewedAt: { type: String, default: null },
+});
+governmentProofSchema.index({ tenantId: 1, subjectType: 1, status: 1 });
+
 function getOrCreateModel<T>(name: string, schema: Schema<T>): Model<T> {
   return (mongoose.models[name] as Model<T>) || mongoose.model<T>(name, schema);
 }
@@ -236,3 +253,4 @@ export const TenantSettingsModel = getOrCreateModel<TenantSettingsDoc>(
   'TenantSettings',
   tenantSettingsSchema
 );
+export const GovernmentProofModel = getOrCreateModel<GovernmentProofDoc>('GovernmentProof', governmentProofSchema);

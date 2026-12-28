@@ -25,6 +25,13 @@ import {
   verifyRefreshToken,
 } from '../services/crypto.ts';
 import { isSmtpConfigured, sendEmail } from '../services/email.ts';
+import {
+  ensureGovernmentProofStorageConfigured,
+  GovernmentProofError,
+  parseGovernmentProofUpload,
+  storeGovernmentProof,
+  deleteGovernmentProof,
+} from '../services/governmentProof.ts';
 
 const router = Router();
 const REFRESH_COOKIE_NAME = 'tenantos_rt';
@@ -36,6 +43,11 @@ const passwordSchema = z
   .regex(/[A-Za-z]/, 'Password must include a letter')
   .regex(/[0-9]/, 'Password must include a number');
 
+const governmentProofUploadSchema = z.object({
+  mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png']),
+  contentBase64: z.string().min(1).max(7_000_000),
+});
+
 const registerCompanySchema = z.object({
   companyName: z.string().trim().min(2, 'Company name must be at least 2 characters').max(120),
   industry: z.string().trim().min(2).max(80).default('Technology'),
@@ -44,6 +56,7 @@ const registerCompanySchema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required').max(100),
   email: z.string().trim().email('Valid work email is required').max(160),
   password: passwordSchema,
+  businessLicense: governmentProofUploadSchema,
 });
 
 const verifyEmailSchema = z.object({
@@ -272,11 +285,27 @@ router.post('/register-company', authRateLimiter, async (req, res) => {
     return;
   }
 
+  let proofUpload: ReturnType<typeof parseGovernmentProofUpload>;
+  try {
+    ensureGovernmentProofStorageConfigured();
+    proofUpload = parseGovernmentProofUpload(parsed.data.businessLicense);
+  } catch (err) {
+    if (err instanceof GovernmentProofError) {
+      res.status(err.statusCode).json({ error: err.message, code: 'GOVERNMENT_PROOF_INVALID' });
+      return;
+    }
+    throw err;
+  }
+
   const now = new Date();
   const nowIso = now.toISOString();
   const tenantId = crypto.randomBytes(12).toString('hex');
   const ownerId = crypto.randomBytes(12).toString('hex');
+  let proofStorageKey: string | null = null;
 
+  try {
+  const storedProof = await storeGovernmentProof(proofUpload.contents);
+  proofStorageKey = storedProof.storageKey;
   const tenant = await db.insertOne('tenants', {
     _id: tenantId,
     name: parsed.data.companyName,
@@ -287,6 +316,7 @@ router.post('/register-company', authRateLimiter, async (req, res) => {
     country: parsed.data.country,
     timezone: 'UTC',
     status: 'active',
+    verificationStatus: 'pending',
     ownerId,
     planCode: 'free',
     createdAt: nowIso,
@@ -371,6 +401,19 @@ router.post('/register-company', authRateLimiter, async (req, res) => {
     updatedAt: nowIso,
   });
 
+  await db.insertOne('governmentProofs', {
+    tenantId: tenant._id,
+    subjectType: 'company',
+    subjectId: tenant._id,
+    documentType: 'business_license',
+    status: 'pending',
+    storageKey: proofStorageKey,
+    mimeType: proofUpload.mimeType,
+    uploadedAt: nowIso,
+    reviewedBy: null,
+    reviewedAt: null,
+  });
+
   const emailDelivery = await sendEmail({
     to: email,
     subject: `Verify your TenantOS workspace — ${tenant.name}`,
@@ -398,6 +441,22 @@ router.post('/register-company', authRateLimiter, async (req, res) => {
     deliveredVia: emailDelivery.deliveredVia,
     devOtpPreview: emailDelivery.deliveredVia === 'dev_preview' ? otp : undefined,
   });
+  } catch (err) {
+    if (proofStorageKey) {
+      try {
+        const linkedProof = await db.findOne('governmentProofs', { storageKey: proofStorageKey });
+        if (!linkedProof) await deleteGovernmentProof(proofStorageKey);
+      } catch (cleanupError) {
+        console.error('[TenantOS] Failed to remove an unlinked company proof file:', cleanupError);
+      }
+    }
+    if (err instanceof GovernmentProofError) {
+      res.status(err.statusCode).json({ error: err.message, code: 'GOVERNMENT_PROOF_STORAGE_ERROR' });
+      return;
+    }
+    console.error('[TenantOS] Company registration failed:', err);
+    res.status(500).json({ error: 'Company registration failed. Please retry.' });
+  }
 });
 
 // POST /api/auth/verify-email
@@ -454,6 +513,15 @@ router.post('/verify-email', authRateLimiter, async (req, res) => {
     targetId: user._id,
     ipAddress: getClientIp(req),
   });
+
+  const tenant = user.tenantId ? await db.findById('tenants', user.tenantId) : null;
+  if (tenant?.verificationStatus === 'pending') {
+    res.json({
+      message: 'Email verified. Your business license is awaiting Super Admin review before workspace access.',
+      verificationPending: true,
+    });
+    return;
+  }
 
   if (user.tenantId) {
     await createNotification({
@@ -538,13 +606,41 @@ router.post('/login', authRateLimiter, async (req, res) => {
     return;
   }
 
+  if (user.verificationStatus === 'pending') {
+    res.status(403).json({
+      error: 'Your Aadhaar document is awaiting company-owner review.',
+      code: 'GOVERNMENT_PROOF_PENDING',
+    });
+    return;
+  }
+  if (user.verificationStatus === 'rejected') {
+    res.status(403).json({
+      error: 'Your Aadhaar document was not approved. Contact your company owner.',
+      code: 'GOVERNMENT_PROOF_REJECTED',
+    });
+    return;
+  }
   if (user.status !== 'active') {
-    res.status(403).json({ error: 'Your account is suspended. Contact your workspace administrator.' });
+    res.status(403).json({ error: 'Your account is not active. Contact your workspace administrator.' });
     return;
   }
 
   if (user.tenantId && !user.isSuperAdmin) {
     const tenant = await db.findById('tenants', user.tenantId);
+    if (tenant?.verificationStatus === 'pending') {
+      res.status(403).json({
+        error: 'Your business license is awaiting Super Admin review.',
+        code: 'GOVERNMENT_PROOF_PENDING',
+      });
+      return;
+    }
+    if (tenant?.verificationStatus === 'rejected') {
+      res.status(403).json({
+        error: 'Your business license was not approved. Contact TenantOS support.',
+        code: 'GOVERNMENT_PROOF_REJECTED',
+      });
+      return;
+    }
     if (!tenant || tenant.status !== 'active') {
       res.status(403).json({ error: 'This organization workspace is currently suspended.' });
       return;
@@ -612,6 +708,21 @@ router.post('/refresh', requireCsrfHeader, async (req, res) => {
     clearRefreshCookie(res);
     res.status(401).json({ error: 'Account is no longer active.' });
     return;
+  }
+  if (user.tenantId) {
+    const tenant = await db.findById('tenants', user.tenantId);
+    if (
+      !tenant ||
+      tenant.status !== 'active' ||
+      (tenant.verificationStatus && tenant.verificationStatus !== 'approved')
+    ) {
+      clearRefreshCookie(res);
+      res.status(403).json({
+        error: 'Your company business license has not been approved yet.',
+        code: 'GOVERNMENT_PROOF_PENDING',
+      });
+      return;
+    }
   }
 
   // Revoke used token and rotate within same family

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db/store.ts';
 import {
@@ -13,6 +14,14 @@ import { emitToTenant } from '../realtime/socket.ts';
 import { createNotification, recordAuditLog } from '../services/activity.ts';
 import { computeInitials, generateSecureToken, hashPassword, sha256 } from '../services/crypto.ts';
 import { sendEmail } from '../services/email.ts';
+import {
+  deleteGovernmentProof,
+  ensureGovernmentProofStorageConfigured,
+  GovernmentProofError,
+  parseGovernmentProofUpload,
+  readGovernmentProof,
+  storeGovernmentProof,
+} from '../services/governmentProof.ts';
 
 const router = Router();
 
@@ -32,6 +41,14 @@ const acceptInviteSchema = z.object({
     .max(128)
     .regex(/[A-Za-z]/, 'Password must include a letter')
     .regex(/[0-9]/, 'Password must include a number'),
+  aadhaar: z.object({
+    mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png']),
+    contentBase64: z.string().min(1).max(7_000_000),
+  }),
+});
+
+const reviewGovernmentProofSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
 });
 
 const updateEmployeeSchema = z.object({
@@ -59,6 +76,128 @@ function sanitizeUserRecord(u: any) {
     createdAt: u.createdAt,
   };
 }
+
+function requireCompanyOwner(req: AuthenticatedRequest, res: Response): boolean {
+  if (req.user?.roleSlug !== 'company_owner') {
+    res.status(403).json({ error: 'Only the Company Owner can review employee Aadhaar documents.' });
+    return false;
+  }
+  return true;
+}
+
+// GET /api/employees/government-proofs — Company Owner review queue (metadata only)
+router.get('/government-proofs', requireAuth, requireTenant, requirePermission('employees:manage'), async (req: AuthenticatedRequest, res) => {
+  if (!requireCompanyOwner(req, res)) return;
+  const proofs = await db.find('governmentProofs', {
+    tenantId: req.tenantId!,
+    subjectType: 'employee',
+    status: 'pending',
+  });
+  const items = await Promise.all(
+    proofs.map(async (proof) => {
+      const employee = await db.findById('users', proof.subjectId);
+      return {
+        _id: proof._id,
+        employeeId: proof.subjectId,
+        employeeName: employee?.fullName || 'Employee',
+        email: employee?.email || '',
+        uploadedAt: proof.uploadedAt,
+      };
+    })
+  );
+  res.json({ proofs: items });
+});
+
+// GET /api/employees/government-proofs/:id/file — Owner-only, pending document access
+router.get('/government-proofs/:id/file', requireAuth, requireTenant, requirePermission('employees:manage'), async (req: AuthenticatedRequest, res) => {
+  if (!requireCompanyOwner(req, res)) return;
+  const proof = await db.findById('governmentProofs', String(req.params.id));
+  if (!proof || proof.tenantId !== req.tenantId || proof.subjectType !== 'employee' || proof.status !== 'pending') {
+    res.status(404).json({ error: 'Pending employee proof not found.' });
+    return;
+  }
+  if (!proof.storageKey) {
+    res.status(410).json({ error: 'This document has already been deleted.' });
+    return;
+  }
+  try {
+    const contents = await readGovernmentProof(proof.storageKey);
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.json({
+      mimeType: proof.mimeType,
+      downloadName: 'employee-aadhaar-proof',
+      contentBase64: contents.toString('base64'),
+    });
+  } catch (err) {
+    if (err instanceof GovernmentProofError) {
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
+    console.error('[TenantOS] Employee proof download failed:', err);
+    res.status(500).json({ error: 'Could not read the encrypted Aadhaar proof.' });
+  }
+});
+
+// PATCH /api/employees/government-proofs/:id/review — Owner-only approval or rejection
+router.patch('/government-proofs/:id/review', requireAuth, requireTenant, requirePermission('employees:manage'), async (req: AuthenticatedRequest, res) => {
+  if (!requireCompanyOwner(req, res)) return;
+  const parsed = reviewGovernmentProofSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Review status must be approved or rejected.' });
+    return;
+  }
+  const proof = await db.findById('governmentProofs', String(req.params.id));
+  if (!proof || proof.tenantId !== req.tenantId || proof.subjectType !== 'employee' || proof.status !== 'pending') {
+    res.status(404).json({ error: 'Pending employee proof not found.' });
+    return;
+  }
+  if (!proof.storageKey) {
+    res.status(410).json({ error: 'This document has already been deleted.' });
+    return;
+  }
+
+  const employee = await db.findById('users', proof.subjectId);
+  if (!employee || employee.tenantId !== req.tenantId) {
+    res.status(404).json({ error: 'Employee account not found.' });
+    return;
+  }
+
+  try {
+    await deleteGovernmentProof(proof.storageKey);
+  } catch (err) {
+    console.error('[TenantOS] Employee proof deletion failed:', err);
+    res.status(500).json({ error: 'Could not delete the reviewed Aadhaar document.' });
+    return;
+  }
+
+  const reviewedAt = new Date().toISOString();
+  await db.updateById('governmentProofs', proof._id, {
+    status: parsed.data.status,
+    storageKey: null,
+    reviewedBy: req.user!._id,
+    reviewedAt,
+  });
+  const updatedEmployee = await db.updateById('users', employee._id, {
+    verificationStatus: parsed.data.status,
+    status: parsed.data.status === 'approved' && employee.status === 'pending' ? 'active' : employee.status,
+    updatedAt: reviewedAt,
+  });
+
+  await recordAuditLog({
+    tenantId: req.tenantId!,
+    userId: req.user!._id,
+    userEmail: req.user!.email,
+    userName: req.user!.fullName,
+    action: `employee.government_proof_${parsed.data.status}`,
+    targetResource: 'government_proof',
+    targetId: proof._id,
+    ipAddress: getClientIp(req),
+    metadata: { subjectType: 'employee', status: parsed.data.status },
+  });
+  if (updatedEmployee) emitToTenant(req.tenantId!, 'employee:updated', sanitizeUserRecord(updatedEmployee));
+  res.json({ message: `Employee Aadhaar proof ${parsed.data.status}. The uploaded file was deleted.` });
+});
 
 // GET /api/employees — Search, filter, paginate strictly inside req.tenantId
 router.get('/', requireAuth, requireTenant, requirePermission('employees:read'), async (req: AuthenticatedRequest, res) => {
@@ -335,6 +474,23 @@ router.post('/invitations/accept', authRateLimiter, async (req, res) => {
     return;
   }
 
+  let aadhaarUpload: ReturnType<typeof parseGovernmentProofUpload>;
+  try {
+    ensureGovernmentProofStorageConfigured();
+    aadhaarUpload = parseGovernmentProofUpload(parsed.data.aadhaar);
+  } catch (err) {
+    if (err instanceof GovernmentProofError) {
+      res.status(err.statusCode).json({ error: err.message, code: 'GOVERNMENT_PROOF_INVALID' });
+      return;
+    }
+    throw err;
+  }
+
+  let proofStorageKey: string | null = null;
+  let proofRecordCreated = false;
+  try {
+  const storedProof = await storeGovernmentProof(aadhaarUpload.contents);
+  proofStorageKey = storedProof.storageKey;
   const nowIso = new Date().toISOString();
   const passwordHash = await hashPassword(parsed.data.password);
 
@@ -351,7 +507,8 @@ router.post('/invitations/accept', authRateLimiter, async (req, res) => {
     roleName: role.name,
     isSuperAdmin: false,
     isVerified: true, // Invited via verified email token
-    status: 'active',
+    status: 'pending',
+    verificationStatus: 'pending',
     otpHash: null,
     otpExpiresAt: null,
     otpPurpose: null,
@@ -359,6 +516,20 @@ router.post('/invitations/accept', authRateLimiter, async (req, res) => {
     createdAt: nowIso,
     updatedAt: nowIso,
   });
+
+  await db.insertOne('governmentProofs', {
+    tenantId: invite.tenantId,
+    subjectType: 'employee',
+    subjectId: user._id,
+    documentType: 'aadhaar',
+    status: 'pending',
+    storageKey: proofStorageKey,
+    mimeType: aadhaarUpload.mimeType,
+    uploadedAt: nowIso,
+    reviewedBy: null,
+    reviewedAt: null,
+  });
+  proofRecordCreated = true;
 
   await db.updateById('invitations', invite._id, { status: 'accepted', acceptedAt: nowIso });
 
@@ -387,9 +558,24 @@ router.post('/invitations/accept', authRateLimiter, async (req, res) => {
   emitToTenant(invite.tenantId, 'invitation:updated', { _id: invite._id, status: 'accepted' });
 
   res.status(201).json({
-    message: 'Invitation accepted. You can now sign in with your email and password.',
+    message: 'Invitation accepted. Sign-in will be available after your Aadhaar is approved by the company owner.',
     email: user.email,
   });
+  } catch (err) {
+    if (proofStorageKey && !proofRecordCreated) {
+      try {
+        await deleteGovernmentProof(proofStorageKey);
+      } catch (cleanupError) {
+        console.error('[TenantOS] Failed to remove an unlinked Aadhaar file:', cleanupError);
+      }
+    }
+    if (err instanceof GovernmentProofError) {
+      res.status(err.statusCode).json({ error: err.message, code: 'GOVERNMENT_PROOF_STORAGE_ERROR' });
+      return;
+    }
+    console.error('[TenantOS] Employee invitation acceptance failed:', err);
+    res.status(500).json({ error: 'Could not complete invitation acceptance. Please contact your company owner.' });
+  }
 });
 
 // GET /api/employees/:id — Strictly isolated by req.tenantId (IDOR protected)

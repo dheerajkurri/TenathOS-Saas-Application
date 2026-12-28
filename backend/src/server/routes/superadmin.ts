@@ -9,11 +9,131 @@ import {
 } from '../middleware/security.ts';
 import { emitToTenant } from '../realtime/socket.ts';
 import { recordAuditLog } from '../services/activity.ts';
+import {
+  deleteGovernmentProof,
+  GovernmentProofError,
+  readGovernmentProof,
+} from '../services/governmentProof.ts';
 
 const router = Router();
 
 const updateTenantStatusSchema = z.object({
   status: z.enum(['active', 'suspended']),
+});
+
+const reviewGovernmentProofSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
+});
+
+// GET /api/superadmin/government-proofs — Pending business license metadata
+router.get('/government-proofs', requireAuth, requireSuperAdmin, async (_req, res) => {
+  const proofs = await db.find('governmentProofs', {
+    subjectType: 'company',
+    status: 'pending',
+  });
+  const items = await Promise.all(
+    proofs.map(async (proof) => {
+      const [tenant, owner] = await Promise.all([
+        db.findById('tenants', proof.subjectId),
+        db.findOne('users', { tenantId: proof.tenantId, roleSlug: 'company_owner' }),
+      ]);
+      return {
+        _id: proof._id,
+        tenantId: proof.tenantId,
+        companyName: tenant?.name || 'Company',
+        ownerEmail: owner?.email || '',
+        uploadedAt: proof.uploadedAt,
+      };
+    })
+  );
+  res.json({ proofs: items });
+});
+
+// GET /api/superadmin/government-proofs/:id/file — Download pending company license
+router.get('/government-proofs/:id/file', requireAuth, requireSuperAdmin, async (req, res) => {
+  const proof = await db.findById('governmentProofs', String(req.params.id));
+  if (!proof || proof.subjectType !== 'company' || proof.status !== 'pending') {
+    res.status(404).json({ error: 'Pending company proof not found.' });
+    return;
+  }
+  if (!proof.storageKey) {
+    res.status(410).json({ error: 'This document has already been deleted.' });
+    return;
+  }
+  try {
+    const contents = await readGovernmentProof(proof.storageKey);
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.json({
+      mimeType: proof.mimeType,
+      downloadName: 'company-business-license',
+      contentBase64: contents.toString('base64'),
+    });
+  } catch (err) {
+    if (err instanceof GovernmentProofError) {
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
+    console.error('[TenantOS] Company proof download failed:', err);
+    res.status(500).json({ error: 'Could not read the encrypted business license.' });
+  }
+});
+
+// PATCH /api/superadmin/government-proofs/:id/review — Approve/reject and delete the license file
+router.patch('/government-proofs/:id/review', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res) => {
+  const parsed = reviewGovernmentProofSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Review status must be approved or rejected.' });
+    return;
+  }
+  const proof = await db.findById('governmentProofs', String(req.params.id));
+  if (!proof || proof.subjectType !== 'company' || proof.status !== 'pending') {
+    res.status(404).json({ error: 'Pending company proof not found.' });
+    return;
+  }
+  if (!proof.storageKey) {
+    res.status(410).json({ error: 'This document has already been deleted.' });
+    return;
+  }
+  const tenant = await db.findById('tenants', proof.subjectId);
+  if (!tenant || tenant._id !== proof.tenantId) {
+    res.status(404).json({ error: 'Company workspace not found.' });
+    return;
+  }
+
+  try {
+    await deleteGovernmentProof(proof.storageKey);
+  } catch (err) {
+    console.error('[TenantOS] Company proof deletion failed:', err);
+    res.status(500).json({ error: 'Could not delete the reviewed business license.' });
+    return;
+  }
+
+  const reviewedAt = new Date().toISOString();
+  await db.updateById('governmentProofs', proof._id, {
+    status: parsed.data.status,
+    storageKey: null,
+    reviewedBy: req.user!._id,
+    reviewedAt,
+  });
+  const updatedTenant = await db.updateById('tenants', tenant._id, {
+    verificationStatus: parsed.data.status,
+    updatedAt: reviewedAt,
+  });
+
+  await recordAuditLog({
+    tenantId: tenant._id,
+    userId: req.user!._id,
+    userEmail: req.user!.email,
+    userName: req.user!.fullName,
+    action: `company.government_proof_${parsed.data.status}`,
+    targetResource: 'government_proof',
+    targetId: proof._id,
+    ipAddress: getClientIp(req),
+    metadata: { subjectType: 'company', status: parsed.data.status },
+  });
+  if (updatedTenant) emitToTenant(tenant._id, 'tenant:updated', updatedTenant);
+  res.json({ message: `Business license ${parsed.data.status}. The uploaded file was deleted.` });
 });
 
 // GET /api/superadmin/overview — Strictly authorized platform-wide analytics

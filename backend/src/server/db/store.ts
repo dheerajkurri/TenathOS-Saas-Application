@@ -4,6 +4,7 @@ import path from 'path';
 import mongoose, { type Model } from 'mongoose';
 import type {
   AuditLogDoc,
+  GovernmentProofDoc,
   InvitationDoc,
   NotificationDoc,
   PermissionDoc,
@@ -26,6 +27,7 @@ import {
   SubscriptionModel,
   TenantModel,
   TenantSettingsModel,
+  GovernmentProofModel,
   UserModel,
 } from '../models/schemas.ts';
 
@@ -40,7 +42,8 @@ export type CollectionName =
   | 'auditLogs'
   | 'notifications'
   | 'refreshTokens'
-  | 'tenantSettings';
+  | 'tenantSettings'
+  | 'governmentProofs';
 
 export interface CollectionMap {
   tenants: TenantDoc;
@@ -54,6 +57,7 @@ export interface CollectionMap {
   notifications: NotificationDoc;
   refreshTokens: RefreshTokenDoc;
   tenantSettings: TenantSettingsDoc;
+  governmentProofs: GovernmentProofDoc;
 }
 
 type StoreData = {
@@ -72,6 +76,7 @@ const EMPTY_DATA: StoreData = {
   notifications: [],
   refreshTokens: [],
   tenantSettings: [],
+  governmentProofs: [],
 };
 
 const MONGOOSE_MODELS: Record<CollectionName, Model<any>> = {
@@ -86,6 +91,7 @@ const MONGOOSE_MODELS: Record<CollectionName, Model<any>> = {
   notifications: NotificationModel,
   refreshTokens: RefreshTokenModel,
   tenantSettings: TenantSettingsModel,
+  governmentProofs: GovernmentProofModel,
 };
 
 function generateObjectId(): string {

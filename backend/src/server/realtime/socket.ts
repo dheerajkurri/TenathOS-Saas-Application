@@ -45,7 +45,11 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: string[
 
       if (user.tenantId) {
         const tenant = await db.findById('tenants', user.tenantId);
-        if (!tenant || tenant.status !== 'active') {
+        if (
+          !tenant ||
+          tenant.status !== 'active' ||
+          (tenant.verificationStatus && tenant.verificationStatus !== 'approved')
+        ) {
           return next(new Error('Organization workspace is suspended'));
         }
       }

@@ -7,8 +7,13 @@ import { createApiApp, getAllowedOrigins } from './src/server/app.ts';
 import { seedSystemData } from './src/server/db/seed.ts';
 import { db } from './src/server/db/store.ts';
 import { initSocketServer } from './src/server/realtime/socket.ts';
+import dns from 'node:dns';
 
 async function startServer() {
+    const dnsServers = process.env.DNS_SERVERS?.split(',').map(s => s.trim()).filter(Boolean);
+  if (dnsServers?.length) {
+    dns.setServers(dnsServers);
+  }
   await db.connect();
   await seedSystemData();
 
@@ -18,21 +23,19 @@ async function startServer() {
   // Attach authenticated, tenant-scoped Socket.IO server to same port 3000 HTTP server
   initSocketServer(httpServer, getAllowedOrigins());
 
-  const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
+  const PORT = isProd ? Number(process.env.PORT) || 3000 : 3000;
   const projectRoot = path.resolve(import.meta.dirname, '..');
-  const clientDir = path.resolve(projectRoot, 'client');
 
   if (!isProd) {
     const vite = await createViteServer({
-      configFile: path.resolve(clientDir, 'vite.config.js'),
-      root: clientDir,
+      configFile: path.resolve(projectRoot, 'frontend', 'vite.config.ts'),
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(clientDir, 'dist');
+    const distDir = path.resolve(projectRoot, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
@@ -40,7 +43,7 @@ async function startServer() {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`[TenantOS] Full-stack server running at http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`);
+    console.log(`[TenantOS] Full-stack server running at http://localhost:${PORT} (${isProd ? 'production' : 'development'})`);
   });
 }
 
