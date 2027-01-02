@@ -146,6 +146,10 @@ textarea {
   background-color: #171f33 !important;
 }
 
+:root[data-theme='dark'] .bg-\[\#F8FAFF\] {
+  background-color: #11182a !important;
+}
+
 :root[data-theme='dark'] .border-slate-200,
 :root[data-theme='dark'] .border-slate-300,
 :root[data-theme='dark'] .border-indigo-100,

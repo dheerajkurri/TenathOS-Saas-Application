@@ -129,6 +129,60 @@ export interface GovernmentProofUpload {
   contentBase64: string;
 }
 
+export interface AttendanceEntry {
+  date: string;
+  punchInAt: string | null;
+  punchOutAt: string | null;
+  status: 'present' | 'absent' | 'half-day';
+  workMinutes: number;
+}
+
+export interface DailyReportEntry {
+  date: string;
+  summary: string;
+  completedTasks: string;
+  workHours: number;
+  submittedAt: string;
+}
+
+export interface EmployeeCertificate {
+  name: string;
+  issuer: string;
+  issuedAt: string;
+  url: string;
+}
+
+export interface EmployeeProgressEntry {
+  title: string;
+  status: 'not_started' | 'in_progress' | 'completed';
+  percentage: number;
+  updatedAt: string;
+}
+
+export interface EmployeeOperationsDoc {
+  _id: string;
+  tenantId: string;
+  userId: string;
+  attendance: AttendanceEntry[];
+  dailyReports: DailyReportEntry[];
+  certificates: EmployeeCertificate[];
+  scorecard: {
+    attendanceScore: number;
+    workScore: number;
+    overallScore: number;
+    updatedAt: string;
+  };
+  progress: EmployeeProgressEntry[];
+  salary: {
+    baseSalary: number;
+    currency: string;
+    paymentDay: number;
+    lastPaidAt: string | null;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SafeUser {
   _id: string;
   tenantId: string | null;
@@ -145,6 +199,7 @@ export interface SafeUser {
   isSuperAdmin: boolean;
   isVerified: boolean;
   status: UserStatus;
+  verificationStatus?: GovernmentProofStatus;
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;

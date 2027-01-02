@@ -3,12 +3,19 @@ import {
   Activity,
   Bell,
   Building2,
+  ChartNoAxesCombined,
+  CheckSquare2,
   CreditCard,
+  LifeBuoy,
   LayoutDashboard,
   LogOut,
   Menu,
+  Settings,
   Shield,
   ShieldAlert,
+  ShieldCheck,
+  TicketCheck,
+  Search,
   UserCircle,
   Users,
   X,
@@ -32,10 +39,21 @@ type NavItem = {
   permission?: PermissionKey;
   tenantOnly?: boolean;
   superAdminOnly?: boolean;
+  employeeOnly?: boolean;
+  superSection?: 'dashboard' | 'companies' | 'employees' | 'plans' | 'analytics' | 'access' | 'proofs' | 'notifications' | 'settings' | 'support';
 };
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'superadmin', label: 'Super Admin', icon: ShieldAlert, superAdminOnly: true },
+  { id: 'superadmin', label: 'Dashboard', icon: LayoutDashboard, superAdminOnly: true, superSection: 'dashboard' },
+  { id: 'super-companies', label: 'Manage Companies', icon: Building2, superAdminOnly: true, superSection: 'companies' },
+  { id: 'super-employees', label: 'Manage Employees', icon: Users, superAdminOnly: true, superSection: 'employees' },
+  { id: 'super-plans', label: 'Licenses & Plans', icon: CreditCard, superAdminOnly: true, superSection: 'plans' },
+  { id: 'super-analytics', label: 'System Analytics', icon: ChartNoAxesCombined, superAdminOnly: true, superSection: 'analytics' },
+  { id: 'super-access', label: 'Access Control', icon: ShieldCheck, superAdminOnly: true, superSection: 'access' },
+  { id: 'super-proofs', label: 'Government Proofs', icon: TicketCheck, superAdminOnly: true, superSection: 'proofs' },
+  { id: 'super-notifications', label: 'Notifications', icon: Bell, superAdminOnly: true, superSection: 'notifications' },
+  { id: 'super-settings', label: 'Settings', icon: Settings, superAdminOnly: true, superSection: 'settings' },
+  { id: 'super-support', label: 'Support', icon: LifeBuoy, superAdminOnly: true, superSection: 'support' },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, permission: 'dashboard:view', tenantOnly: true },
   { id: 'employees', label: 'Employees', icon: Users, permission: 'employees:read', tenantOnly: true },
   { id: 'roles', label: 'Roles & RBAC', icon: Shield, permission: 'roles:read', tenantOnly: true },
@@ -44,20 +62,43 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'audit', label: 'Audit Logs', icon: Activity, permission: 'audit:read', tenantOnly: true },
   { id: 'notifications', label: 'Notifications', icon: Bell, permission: 'notifications:read' },
   { id: 'profile', label: 'Profile & Sessions', icon: UserCircle },
+  { id: 'employee-tasks', label: 'My Tasks', icon: CheckSquare2, tenantOnly: true, employeeOnly: true },
+  { id: 'employee-modules', label: 'Assigned Modules', icon: ChartNoAxesCombined, tenantOnly: true, employeeOnly: true },
 ];
 
 export function WorkspaceApp() {
   const { user, tenant, plan, socketConnected, unreadNotifications, liveToast, dismissToast, hasPermission, logout } =
     useAuth();
 
+  const isCompanyRole = Boolean(
+    tenant && (user?.roleSlug === 'company_owner' || user?.roleSlug === 'manager' || user?.roleSlug === 'admin')
+  );
+  const isEmployeeRole = Boolean(tenant && !isCompanyRole);
+
   const visibleNav = useMemo(() => {
-    return NAV_ITEMS.filter((item) => {
+    const items = NAV_ITEMS.filter((item) => {
       if (item.superAdminOnly) return Boolean(user?.isSuperAdmin);
+      if (user?.isSuperAdmin && !tenant) return false;
       if (item.tenantOnly && !tenant) return false;
+      if (item.employeeOnly && !isEmployeeRole) return false;
       if (item.permission && !hasPermission(item.permission)) return false;
+      if (isCompanyRole && ['roles', 'subscription', 'profile'].includes(item.id)) return false;
       return true;
     });
-  }, [user, tenant, hasPermission]);
+    if (!tenant) return items;
+    return items.map((item) => {
+      if (isEmployeeRole && item.id === 'dashboard') return { ...item, label: 'My Dashboard' };
+      if (isEmployeeRole && item.id === 'profile') return { ...item, label: 'My Employee Profile' };
+      if (isEmployeeRole && item.id === 'employees') return { ...item, label: 'Team Directory' };
+      if (isCompanyRole && item.id === 'dashboard') return { ...item, label: 'Company Dashboard' };
+      if (isCompanyRole && item.id === 'company') return { ...item, label: 'My Company' };
+      if (isCompanyRole && item.id === 'employees') return { ...item, label: 'Employees' };
+      if (isCompanyRole && item.id === 'audit') return { ...item, label: 'Activity Logs' };
+      if (isCompanyRole && item.id === 'notifications') return { ...item, label: 'Support' };
+      if (isCompanyRole && item.id === 'profile') return { ...item, label: 'Owner Profile' };
+      return item;
+    });
+  }, [user, tenant, hasPermission, isCompanyRole, isEmployeeRole]);
 
   const defaultView = user?.isSuperAdmin && !tenant ? 'superadmin' : 'dashboard';
   const [activeView, setActiveView] = useState<string>(defaultView);
@@ -74,20 +115,20 @@ export function WorkspaceApp() {
   return (
     <div className="min-h-screen bg-[#f7f8ff] text-[#111827] flex">
       {/* Desktop Sidebar (256px) */}
-      <aside className="hidden lg:flex lg:flex-col w-64 bg-white/90 backdrop-blur-xl border-r border-indigo-100/80 shrink-0">
-        <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
-          <span className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-[#111827]">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-400 text-sm text-white shadow-lg shadow-indigo-500/20">T</span>
+      <aside className="hidden lg:flex lg:flex-col w-64 bg-[#172554] border-r border-indigo-900 shrink-0">
+        <div className="h-16 px-5 border-b border-indigo-800/70 flex items-center justify-between">
+          <span className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-white">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-blue-500 via-indigo-500 to-cyan-400 text-sm text-white shadow-lg shadow-blue-950/30">T</span>
             TenantOS
           </span>
         </div>
 
         {/* Active Organization Summary */}
-        <div className="px-5 py-4 border-b border-slate-200">
-          <div className="text-xs font-semibold text-[#0F172A] truncate">
+        <div className="px-5 py-4 border-b border-indigo-800/70">
+          <div className="text-xs font-semibold text-white truncate">
             {tenant ? tenant.name : 'Platform Administration'}
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-500 truncate">
+          <div className="mt-0.5 text-[11px] text-indigo-200 truncate">
             {tenant ? `${plan?.name || 'Free'} Plan · ${user?.roleName}` : 'Super Admin Governance'}
           </div>
         </div>
@@ -102,7 +143,7 @@ export function WorkspaceApp() {
                 type="button"
                 onClick={() => handleSelectView(item.id)}
                 className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-                  active ? 'bg-[#0F172A] text-white' : 'text-slate-600 hover:text-[#0F172A] hover:bg-slate-100'
+                  active ? 'bg-blue-600 text-white shadow-sm' : 'text-indigo-100 hover:text-white hover:bg-white/10'
                 }`}
               >
                 <span className="flex items-center gap-2.5 truncate">
@@ -123,8 +164,8 @@ export function WorkspaceApp() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 space-y-3">
-          <div className="flex items-center gap-2 text-[11px] text-slate-500">
+        <div className="p-4 border-t border-indigo-800/70 space-y-3">
+          <div className="flex items-center gap-2 text-[11px] text-indigo-200">
             <span
               className={`w-2 h-2 rounded-full shrink-0 ${socketConnected ? 'bg-emerald-600' : 'bg-slate-300'}`}
             />
@@ -133,7 +174,7 @@ export function WorkspaceApp() {
           <button
             type="button"
             onClick={logout}
-            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-indigo-100 hover:text-red-300 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
@@ -212,11 +253,22 @@ export function WorkspaceApp() {
             </div>
           </div>
 
+          {!tenant && user?.isSuperAdmin && (
+            <div className="relative hidden md:block w-[320px]">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                placeholder="Search anything..."
+                className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-800 outline-none focus:border-blue-400"
+              />
+            </div>
+          )}
+
           <div className="flex items-center gap-3 shrink-0">
             <ThemeToggle />
             <button
               type="button"
-              onClick={() => handleSelectView('notifications')}
+              onClick={() => handleSelectView(user?.isSuperAdmin && !tenant ? 'super-notifications' : 'notifications')}
               className="relative p-2 text-slate-600 hover:text-[#0F172A] rounded-lg hover:bg-slate-100 cursor-pointer"
               aria-label="Notifications"
             >
@@ -264,7 +316,24 @@ export function WorkspaceApp() {
 
         {/* Active View Viewport */}
         <main className="flex-1 p-5 lg:p-8 max-w-[1320px] w-full mx-auto">
-          {resolvedView === 'superadmin' && <SuperAdminPanel />}
+          {(resolvedView === 'superadmin' ||
+            resolvedView === 'super-companies' ||
+            resolvedView === 'super-employees' ||
+            resolvedView === 'super-plans' ||
+            resolvedView === 'super-analytics' ||
+            resolvedView === 'super-access' ||
+            resolvedView === 'super-proofs' ||
+            resolvedView === 'super-notifications' ||
+            resolvedView === 'super-settings' ||
+            resolvedView === 'super-support') && (
+            <SuperAdminPanel
+              section={
+                currentNav?.superSection ||
+                (resolvedView === 'superadmin' ? 'dashboard' : 'dashboard')
+              }
+              onNavigateView={handleSelectView}
+            />
+          )}
           {resolvedView === 'dashboard' && <OverviewPanel onNavigateView={handleSelectView} />}
           {resolvedView === 'employees' && <EmployeesPanel />}
           {resolvedView === 'roles' && <RolesPanel />}
@@ -273,6 +342,8 @@ export function WorkspaceApp() {
           {resolvedView === 'audit' && <AuditLogsPanel />}
           {resolvedView === 'notifications' && <NotificationsPanel onNavigateView={handleSelectView} />}
           {resolvedView === 'profile' && <ProfilePanel />}
+          {resolvedView === 'employee-tasks' && <ProfilePanel />}
+          {resolvedView === 'employee-modules' && <ProfilePanel />}
         </main>
       </div>
     </div>

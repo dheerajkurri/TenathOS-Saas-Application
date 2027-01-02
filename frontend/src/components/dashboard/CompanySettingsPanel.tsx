@@ -4,6 +4,24 @@ import type { TenantDoc, TenantSettingsDoc } from '../../../../shared/types.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
 
+interface CompanyOperationsItem {
+  employee: {
+    _id: string;
+    email: string;
+    fullName: string;
+    jobTitle: string;
+    department: string;
+    roleName: string;
+    isVerified: boolean;
+    status: 'active' | 'suspended' | 'pending';
+    verificationStatus?: 'pending' | 'approved' | 'rejected';
+  };
+  attendanceToday: { punchInAt: string | null; punchOutAt: string | null; workMinutes: number } | null;
+  dailyReportToday: { summary: string; completedTasks: string; workHours: number; submittedAt: string } | null;
+  reportCount: number;
+  scorecard: { overallScore: number } | null;
+}
+
 export function CompanySettingsPanel() {
   const { hasPermission, refreshSessionData } = useAuth();
   const [tenant, setTenant] = useState<TenantDoc | null>(null);
@@ -13,6 +31,7 @@ export function CompanySettingsPanel() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [operations, setOperations] = useState<CompanyOperationsItem[]>([]);
 
   // Workspace creation form
   const [wsName, setWsName] = useState('');
@@ -30,6 +49,14 @@ export function CompanySettingsPanel() {
       const res = await apiFetch<{ tenant: TenantDoc; settings: TenantSettingsDoc }>('/api/tenants/current');
       setTenant(res.tenant);
       setSettings(res.settings);
+      try {
+        const operationsRes = await apiFetch<{ items: CompanyOperationsItem[] }>(
+          '/api/employees/operations/company'
+        );
+        setOperations(operationsRes.items);
+      } catch {
+        setOperations([]);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load company settings.');
     } finally {
@@ -249,6 +276,94 @@ export function CompanySettingsPanel() {
           </div>
         </div>
       </form>
+
+      {/* Company customer/member operations */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100">
+          <h2 className="font-display text-base font-semibold text-[#0F172A]">Customer, Employee & Attendance Details</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Today&apos;s attendance, daily work report, employee identity, and Aadhaar verification status.
+          </p>
+        </div>
+        {operations.length === 0 ? (
+          <div className="p-6 text-xs text-slate-500">No employee customer records found.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] text-slate-500">
+                  <th className="py-3 px-4">Employee / Customer</th>
+                  <th className="py-3 px-4">Contact & Role</th>
+                  <th className="py-3 px-4">Attendance Today</th>
+                  <th className="py-3 px-4">Daily Report</th>
+                  <th className="py-3 px-4">Aadhaar</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {operations.map((item) => (
+                  <tr key={item.employee._id}>
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-[#0F172A]">{item.employee.fullName}</div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        {item.employee.jobTitle} · {item.employee.department}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="text-[#0F172A]">{item.employee.email}</div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">{item.employee.roleName}</div>
+                    </td>
+                    <td className="py-3 px-4">
+                      {item.attendanceToday ? (
+                        <>
+                          <div className="text-emerald-700">
+                            {item.attendanceToday.punchInAt
+                              ? `In ${new Date(item.attendanceToday.punchInAt).toLocaleTimeString()}`
+                              : 'Not punched in'}
+                          </div>
+                          <div className="mt-0.5 text-slate-500">
+                            {item.attendanceToday.punchOutAt
+                              ? `Out ${new Date(item.attendanceToday.punchOutAt).toLocaleTimeString()}`
+                              : 'Still working'}
+                            {' · '}
+                            {item.attendanceToday.workMinutes} min
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-slate-500">No punch record</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 max-w-[280px]">
+                      {item.dailyReportToday ? (
+                        <>
+                          <div className="line-clamp-2 text-[#0F172A]">{item.dailyReportToday.summary}</div>
+                          <div className="mt-1 text-[11px] text-slate-500">
+                            {item.dailyReportToday.workHours} hours · {item.reportCount} reports
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-slate-500">Not submitted</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`capitalize font-medium ${
+                          item.employee.verificationStatus === 'approved'
+                            ? 'text-emerald-700'
+                            : item.employee.verificationStatus === 'rejected'
+                              ? 'text-red-700'
+                              : 'text-amber-700'
+                        }`}
+                      >
+                        {item.employee.verificationStatus || 'pending'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {/* Workspaces Manager */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">

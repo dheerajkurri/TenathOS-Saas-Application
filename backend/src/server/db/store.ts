@@ -15,6 +15,7 @@ import type {
   TenantDoc,
   TenantSettingsDoc,
   UserDoc,
+  EmployeeOperationsDoc,
 } from '../../../../shared/types.ts';
 import {
   AuditLogModel,
@@ -28,6 +29,7 @@ import {
   TenantModel,
   TenantSettingsModel,
   GovernmentProofModel,
+  EmployeeOperationsModel,
   UserModel,
 } from '../models/schemas.ts';
 
@@ -43,7 +45,8 @@ export type CollectionName =
   | 'notifications'
   | 'refreshTokens'
   | 'tenantSettings'
-  | 'governmentProofs';
+  | 'governmentProofs'
+  | 'employeeOperations';
 
 export interface CollectionMap {
   tenants: TenantDoc;
@@ -58,6 +61,7 @@ export interface CollectionMap {
   refreshTokens: RefreshTokenDoc;
   tenantSettings: TenantSettingsDoc;
   governmentProofs: GovernmentProofDoc;
+  employeeOperations: EmployeeOperationsDoc;
 }
 
 type StoreData = {
@@ -77,6 +81,7 @@ const EMPTY_DATA: StoreData = {
   refreshTokens: [],
   tenantSettings: [],
   governmentProofs: [],
+  employeeOperations: [],
 };
 
 const MONGOOSE_MODELS: Record<CollectionName, Model<any>> = {
@@ -92,6 +97,7 @@ const MONGOOSE_MODELS: Record<CollectionName, Model<any>> = {
   refreshTokens: RefreshTokenModel,
   tenantSettings: TenantSettingsModel,
   governmentProofs: GovernmentProofModel,
+  employeeOperations: EmployeeOperationsModel,
 };
 
 function generateObjectId(): string {
