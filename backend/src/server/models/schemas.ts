@@ -12,6 +12,7 @@ import type {
   TenantDoc,
   TenantSettingsDoc,
   UserDoc,
+  EmployeeOperationsDoc,
 } from '../../../../shared/types.ts';
 
 const tenantSchema = new Schema<TenantDoc>(
@@ -235,6 +236,61 @@ const governmentProofSchema = new Schema<GovernmentProofDoc>({
 });
 governmentProofSchema.index({ tenantId: 1, subjectType: 1, status: 1 });
 
+const employeeOperationsSchema = new Schema<EmployeeOperationsDoc>(
+  {
+    tenantId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    attendance: [
+      {
+        date: String,
+        punchInAt: { type: String, default: null },
+        punchOutAt: { type: String, default: null },
+        status: { type: String, enum: ['present', 'absent', 'half-day'], default: 'present' },
+        workMinutes: { type: Number, default: 0 },
+      },
+    ],
+    dailyReports: [
+      {
+        date: String,
+        summary: String,
+        completedTasks: String,
+        workHours: Number,
+        submittedAt: String,
+      },
+    ],
+    certificates: [
+      {
+        name: String,
+        issuer: String,
+        issuedAt: String,
+        url: String,
+      },
+    ],
+    scorecard: {
+      attendanceScore: { type: Number, default: 0 },
+      workScore: { type: Number, default: 0 },
+      overallScore: { type: Number, default: 0 },
+      updatedAt: { type: String, default: '' },
+    },
+    progress: [
+      {
+        title: String,
+        status: { type: String, enum: ['not_started', 'in_progress', 'completed'] },
+        percentage: Number,
+        updatedAt: String,
+      },
+    ],
+    salary: {
+      baseSalary: { type: Number, default: 0 },
+      currency: { type: String, default: 'INR' },
+      paymentDay: { type: Number, default: 1 },
+      lastPaidAt: { type: String, default: null },
+    },
+  },
+  { timestamps: true }
+);
+employeeOperationsSchema.index({ tenantId: 1, userId: 1 }, { unique: true });
+
 function getOrCreateModel<T>(name: string, schema: Schema<T>): Model<T> {
   return (mongoose.models[name] as Model<T>) || mongoose.model<T>(name, schema);
 }
@@ -254,3 +310,7 @@ export const TenantSettingsModel = getOrCreateModel<TenantSettingsDoc>(
   tenantSettingsSchema
 );
 export const GovernmentProofModel = getOrCreateModel<GovernmentProofDoc>('GovernmentProof', governmentProofSchema);
+export const EmployeeOperationsModel = getOrCreateModel<EmployeeOperationsDoc>(
+  'EmployeeOperations',
+  employeeOperationsSchema
+);

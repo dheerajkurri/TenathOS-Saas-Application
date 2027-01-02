@@ -161,9 +161,14 @@ router.get('/overview', requireAuth, requireSuperAdmin, async (_req, res) => {
 
   const tenantSummaries = tenants.map((t) => {
     const tenantUsers = users.filter((u) => u.tenantId === t._id);
+    const owner = tenantUsers.find((u) => u.roleSlug === 'company_owner') || null;
     const sub = subscriptions.find((s) => s.tenantId === t._id);
     return {
       ...t,
+      ownerName: owner?.fullName || 'Not assigned',
+      ownerEmail: owner?.email || '',
+      ownerVerified: owner?.isVerified || false,
+      ownerStatus: owner?.status || 'pending',
       userCount: tenantUsers.length,
       activeUserCount: tenantUsers.filter((u) => u.status === 'active' && u.isVerified).length,
       subscriptionStatus: sub?.status || 'active',
@@ -187,6 +192,23 @@ router.get('/overview', requireAuth, requireSuperAdmin, async (_req, res) => {
       count,
     })),
     tenants: tenantSummaries,
+    platformUsers: users
+      .filter((u) => !u.isSuperAdmin)
+      .map((u) => ({
+        _id: u._id,
+        fullName: u.fullName,
+        email: u.email,
+        roleName: u.roleName,
+        roleSlug: u.roleSlug,
+        department: u.department,
+        jobTitle: u.jobTitle,
+        status: u.status,
+        isVerified: u.isVerified,
+        verificationStatus: u.verificationStatus,
+        tenantName: tenants.find((t) => t._id === u.tenantId)?.name || 'Unknown Company',
+        lastLoginAt: u.lastLoginAt,
+        createdAt: u.createdAt,
+      })),
     recentPlatformAudit: auditLogs.slice(0, 25),
   });
 });

@@ -58,6 +58,16 @@ const updateEmployeeSchema = z.object({
   department: z.string().trim().min(1).max(80).optional(),
 });
 
+const punchSchema = z.object({
+  action: z.enum(['punch_in', 'punch_out']),
+});
+
+const dailyReportSchema = z.object({
+  summary: z.string().trim().min(3).max(2000),
+  completedTasks: z.string().trim().max(2000).default(''),
+  workHours: z.number().min(0).max(24),
+});
+
 function sanitizeUserRecord(u: any) {
   return {
     _id: u._id,
@@ -72,6 +82,7 @@ function sanitizeUserRecord(u: any) {
     roleName: u.roleName,
     isVerified: u.isVerified,
     status: u.status,
+    verificationStatus: u.verificationStatus,
     lastLoginAt: u.lastLoginAt,
     createdAt: u.createdAt,
   };
@@ -576,6 +587,159 @@ router.post('/invitations/accept', authRateLimiter, async (req, res) => {
     console.error('[TenantOS] Employee invitation acceptance failed:', err);
     res.status(500).json({ error: 'Could not complete invitation acceptance. Please contact your company owner.' });
   }
+});
+
+// GET /api/employees/operations/me — Personal attendance, reports, certificates, progress and salary
+router.get('/operations/me', requireAuth, requireTenant, async (req: AuthenticatedRequest, res) => {
+  let operations = await db.findOne('employeeOperations', {
+    tenantId: req.tenantId!,
+    userId: req.user!._id,
+  });
+  if (!operations) {
+    const now = new Date().toISOString();
+    operations = await db.insertOne('employeeOperations', {
+      tenantId: req.tenantId!,
+      userId: req.user!._id,
+      attendance: [],
+      dailyReports: [],
+      certificates: [],
+      scorecard: { attendanceScore: 0, workScore: 0, overallScore: 0, updatedAt: now },
+      progress: [],
+      salary: { baseSalary: 0, currency: 'INR', paymentDay: 1, lastPaidAt: null },
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  res.json({ operations });
+});
+
+// POST /api/employees/operations/punch — Punch in/out with server-generated timestamps
+router.post('/operations/punch', requireAuth, requireTenant, async (req: AuthenticatedRequest, res) => {
+  const parsed = punchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Select punch_in or punch_out.' });
+    return;
+  }
+
+  let operations = await db.findOne('employeeOperations', {
+    tenantId: req.tenantId!,
+    userId: req.user!._id,
+  });
+  const now = new Date();
+  const date = now.toISOString().slice(0, 10);
+  if (!operations) {
+    operations = await db.insertOne('employeeOperations', {
+      tenantId: req.tenantId!,
+      userId: req.user!._id,
+      attendance: [],
+      dailyReports: [],
+      certificates: [],
+      scorecard: { attendanceScore: 0, workScore: 0, overallScore: 0, updatedAt: now.toISOString() },
+      progress: [],
+      salary: { baseSalary: 0, currency: 'INR', paymentDay: 1, lastPaidAt: null },
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    });
+  }
+
+  const attendance = [...operations.attendance];
+  let todayIndex = attendance.findIndex((entry) => entry.date === date);
+  if (todayIndex === -1) {
+    attendance.push({ date, punchInAt: null, punchOutAt: null, status: 'present', workMinutes: 0 });
+    todayIndex = attendance.length - 1;
+  }
+  const today = attendance[todayIndex];
+
+  if (parsed.data.action === 'punch_in') {
+    if (today.punchInAt && !today.punchOutAt) {
+      res.status(409).json({ error: 'You are already punched in.' });
+      return;
+    }
+    today.punchInAt = now.toISOString();
+    today.punchOutAt = null;
+  } else {
+    if (!today.punchInAt) {
+      res.status(409).json({ error: 'Punch in before punching out.' });
+      return;
+    }
+    if (today.punchOutAt) {
+      res.status(409).json({ error: 'You are already punched out.' });
+      return;
+    }
+    today.punchOutAt = now.toISOString();
+    today.workMinutes = Math.max(
+      0,
+      Math.round((new Date(today.punchOutAt).getTime() - new Date(today.punchInAt).getTime()) / 60000)
+    );
+  }
+
+  const updated = await db.updateById('employeeOperations', operations._id, {
+    attendance,
+    updatedAt: now.toISOString(),
+  });
+  res.json({ operations: updated });
+});
+
+// POST /api/employees/operations/daily-report — Submit today's work report
+router.post('/operations/daily-report', requireAuth, requireTenant, async (req: AuthenticatedRequest, res) => {
+  const parsed = dailyReportSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Summary and work hours are required.' });
+    return;
+  }
+  let operations = await db.findOne('employeeOperations', {
+    tenantId: req.tenantId!,
+    userId: req.user!._id,
+  });
+  const now = new Date();
+  if (!operations) {
+    operations = await db.insertOne('employeeOperations', {
+      tenantId: req.tenantId!,
+      userId: req.user!._id,
+      attendance: [],
+      dailyReports: [],
+      certificates: [],
+      scorecard: { attendanceScore: 0, workScore: 0, overallScore: 0, updatedAt: now.toISOString() },
+      progress: [],
+      salary: { baseSalary: 0, currency: 'INR', paymentDay: 1, lastPaidAt: null },
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    });
+  }
+  const date = now.toISOString().slice(0, 10);
+  const reports = operations.dailyReports.filter((report) => report.date !== date);
+  reports.unshift({
+    date,
+    summary: parsed.data.summary,
+    completedTasks: parsed.data.completedTasks,
+    workHours: parsed.data.workHours,
+    submittedAt: now.toISOString(),
+  });
+  const updated = await db.updateById('employeeOperations', operations._id, {
+    dailyReports: reports.slice(0, 100),
+    updatedAt: now.toISOString(),
+  });
+  res.status(201).json({ operations: updated });
+});
+
+// GET /api/employees/operations/company — Company owner/manager operations overview
+router.get('/operations/company', requireAuth, requireTenant, requirePermission('employees:read'), async (req: AuthenticatedRequest, res) => {
+  const employees = await db.find('users', { tenantId: req.tenantId! });
+  const operations = await db.find('employeeOperations', { tenantId: req.tenantId! });
+  const today = new Date().toISOString().slice(0, 10);
+  const items = employees.map((employee) => {
+    const record = operations.find((item) => item.userId === employee._id);
+    const todayAttendance = record?.attendance.find((entry) => entry.date === today) || null;
+    const todayReport = record?.dailyReports.find((entry) => entry.date === today) || null;
+    return {
+      employee: sanitizeUserRecord(employee),
+      attendanceToday: todayAttendance,
+      dailyReportToday: todayReport,
+      reportCount: record?.dailyReports.length || 0,
+      scorecard: record?.scorecard || null,
+    };
+  });
+  res.json({ items, date: today });
 });
 
 // GET /api/employees/:id — Strictly isolated by req.tenantId (IDOR protected)

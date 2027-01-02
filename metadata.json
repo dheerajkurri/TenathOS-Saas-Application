@@ -1,0 +1,6 @@
+{
+  "name": "TenantOS — Multi-Tenant B2B SaaS Platform",
+  "description": "Production-grade multi-tenant B2B SaaS architecture with strict tenant isolation, RBAC, JWT authentication, OTP verification, real-time Socket.IO notifications, subscription management, audit logging, and an interactive 3D architecture visualizer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

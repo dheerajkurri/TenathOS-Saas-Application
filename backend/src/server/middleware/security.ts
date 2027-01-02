@@ -99,6 +99,7 @@ export async function hydrateSafeUser(userId: string): Promise<{
     isSuperAdmin: user.isSuperAdmin,
     isVerified: user.isVerified,
     status: user.status,
+    verificationStatus: user.verificationStatus,
     lastLoginAt: user.lastLoginAt,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
